@@ -15,7 +15,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class OpenApiContractTest {
     @Test
-    void packagesOpenApi31WithHealthIdentityAndInventoryOperations() throws Exception {
+    void packagesOpenApi31WithImplementedAndMonitoringOperations() throws Exception {
         Yaml yaml = new Yaml(new SafeConstructor(new LoaderOptions()));
         try (InputStream input = new ClassPathResource("contracts/openapi.yaml").getInputStream()) {
             Map<?, ?> specification = yaml.load(input);
@@ -27,7 +27,10 @@ class OpenApiContractTest {
                     "/api/v1/hosts/{hostId}/game-servers", "/api/v1/game-servers/{serverId}",
                     "/api/v1/game-servers/{serverId}/agent", "/api/v1/game-servers/{serverId}/agent/enrollment-token",
                     "/api/v1/game-servers/{serverId}/agent/revoke", "/api/v1/game-servers/{serverId}/config",
-                    "/api/v1/agent/enroll", "/api/v1/agent/control", "/api/v1/agent/config"), paths.keySet());
+                    "/api/v1/agent/enroll", "/api/v1/agent/control", "/api/v1/agent/config", "/api/v1/agent/metrics",
+                    "/api/v1/hosts/{hostId}/metrics/current", "/api/v1/hosts/{hostId}/metrics/history",
+                    "/api/v1/game-servers/{serverId}/metrics/current", "/api/v1/game-servers/{serverId}/metrics/history"),
+                    paths.keySet());
 
             Map<?, ?> health = (Map<?, ?>) paths.get("/actuator/health");
             Map<?, ?> operation = (Map<?, ?>) health.get("get");
