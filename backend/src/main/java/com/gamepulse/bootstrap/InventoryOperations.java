@@ -15,6 +15,7 @@ import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.UUID;
+import java.time.Clock;
 
 @Component
 public class InventoryOperations {
@@ -25,10 +26,12 @@ public class InventoryOperations {
     private final AgentProvisioning provisioning;
     private final TransactionTemplate writes;
     private final TransactionTemplate snapshot;
+    private final Clock clock;
 
-    InventoryOperations(Inventory inventory, AgentProvisioning provisioning, PlatformTransactionManager manager) {
+    InventoryOperations(Inventory inventory, AgentProvisioning provisioning, PlatformTransactionManager manager, Clock clock) {
         this.inventory = inventory;
         this.provisioning = provisioning;
+        this.clock = clock;
         this.writes = new TransactionTemplate(manager);
         this.snapshot = new TransactionTemplate(manager);
         this.snapshot.setReadOnly(true);
@@ -70,6 +73,7 @@ public class InventoryOperations {
     }
 
     private ServerDetails details(GameServer server) {
-        return new ServerDetails(server, provisioning.read(server.id()));
+        Provisioned records = provisioning.read(server.id());
+        return new ServerDetails(server, new Provisioned(records.agent().at(clock.instant()), records.config()));
     }
 }

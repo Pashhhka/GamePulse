@@ -22,6 +22,9 @@ class HostEntity {
     private String description;
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
+    @Column(name = "machine_id", columnDefinition = "text") private String machineId;
+    @Column(length = 255) private String hostname;
+    @Column(length = 128) private String os;
 
     protected HostEntity() {
     }
@@ -40,5 +43,19 @@ class HostEntity {
 
     Host toDomain() {
         return new Host(id, ownerId, name, description, createdAt);
+    }
+
+    UUID ownerId() {
+        return ownerId;
+    }
+
+    String machineId() {
+        return machineId;
+    }
+
+    void bindMachine(String id, String hostname, String os) {
+        machineId = id;
+        this.hostname = hostname;
+        this.os = os;
     }
 }

@@ -2,6 +2,7 @@ package com.gamepulse.agent.infrastructure;
 
 import com.gamepulse.agent.application.AgentProvisioning.Provisioned;
 import com.gamepulse.agent.application.AgentProvisioning.Store;
+import com.gamepulse.agent.domain.MonitoringConfig;
 import jakarta.persistence.EntityManager;
 import org.springframework.stereotype.Repository;
 
@@ -19,6 +20,11 @@ class JpaAgentProvisioningStore implements Store {
     public void insert(Provisioned records) {
         entities.persist(new AgentEntity(records.agent()));
         entities.persist(new MonitoringConfigEntity(records.config()));
+    }
+
+    @Override
+    public void updateConfig(MonitoringConfig config) {
+        entities.find(MonitoringConfigEntity.class, config.gameServerId()).update(config);
     }
 
     @Override

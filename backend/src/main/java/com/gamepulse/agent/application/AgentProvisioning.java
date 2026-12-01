@@ -24,6 +24,7 @@ public final class AgentProvisioning {
     public interface Store {
         void insert(Provisioned records);
         Provisioned read(UUID serverId);
+        void updateConfig(MonitoringConfig config);
     }
 
     private final Store store;
@@ -46,6 +47,23 @@ public final class AgentProvisioning {
 
     public Provisioned read(UUID serverId) {
         return store.read(serverId);
+    }
+
+    public MonitoringConfig change(MonitoringConfig current, boolean minecraft, InitialSettings settings,
+                                   boolean enabled, boolean selectorChanged, Instant now) {
+        int interval = settings.intervalSeconds() == null ? 0 : settings.intervalSeconds();
+        if (interval < 5 || interval > 60 || minecraft != (settings.gameConfig() != null)) {
+            throw new InvalidInitialSettings();
+        }
+        MinecraftSettings game = validateGame(settings.gameConfig());
+        if (!selectorChanged && interval == current.intervalSeconds() && enabled == current.monitoringEnabled()
+                && java.util.Objects.equals(game, current.gameConfig())) {
+            return current;
+        }
+        MonitoringConfig changed = new MonitoringConfig(current.gameServerId(), Math.incrementExact(current.version()),
+                interval, enabled, game, now);
+        store.updateConfig(changed);
+        return changed;
     }
 
     private static MinecraftSettings validateGame(MinecraftInput input) {

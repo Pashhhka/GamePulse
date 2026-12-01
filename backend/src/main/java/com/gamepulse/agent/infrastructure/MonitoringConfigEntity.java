@@ -38,6 +38,10 @@ class MonitoringConfigEntity {
 
     MonitoringConfigEntity(MonitoringConfig config) {
         gameServerId = config.gameServerId();
+        update(config);
+    }
+
+    void update(MonitoringConfig config) {
         version = config.version();
         intervalSeconds = config.intervalSeconds();
         monitoringEnabled = config.monitoringEnabled();
@@ -47,6 +51,11 @@ class MonitoringConfigEntity {
             port = config.gameConfig().port();
             rconEnabled = config.gameConfig().rconEnabled();
             rconPort = config.gameConfig().rconPort();
+        } else {
+            address = null;
+            port = null;
+            rconEnabled = null;
+            rconPort = null;
         }
     }
 

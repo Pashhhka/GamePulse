@@ -9,6 +9,7 @@ import jakarta.persistence.Id;
 import jakarta.persistence.Table;
 
 import java.util.UUID;
+import java.time.Instant;
 
 @Entity
 @Table(name = "agent")
@@ -20,6 +21,13 @@ class AgentEntity {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 16)
     private Agent.Status status;
+    @Column(name = "credential_digest") private byte[] credentialDigest;
+    @Column(name = "registered_at") private Instant registeredAt;
+    @Column(name = "last_seen_at") private Instant lastSeenAt;
+    @Column(name = "agent_version", length = 64) private String agentVersion;
+    @Column(name = "applied_config_version") private Integer appliedConfigVersion;
+    @Enumerated(EnumType.STRING)
+    @Column(name = "config_status", length = 16) private Agent.ConfigStatus configStatus;
 
     protected AgentEntity() {
     }
@@ -27,10 +35,25 @@ class AgentEntity {
     AgentEntity(Agent agent) {
         id = agent.id();
         gameServerId = agent.gameServerId();
-        status = agent.status();
+        update(agent, null);
     }
 
     Agent toDomain() {
-        return new Agent(id, gameServerId, status);
+        return new Agent(id, gameServerId, status, registeredAt, lastSeenAt, agentVersion,
+                appliedConfigVersion, configStatus);
+    }
+
+    byte[] credentialDigest() {
+        return credentialDigest;
+    }
+
+    void update(Agent agent, byte[] digest) {
+        status = agent.status();
+        credentialDigest = digest;
+        registeredAt = agent.registeredAt();
+        lastSeenAt = agent.lastSeenAt();
+        agentVersion = agent.agentVersion();
+        appliedConfigVersion = agent.appliedConfigVersion();
+        configStatus = agent.configStatus();
     }
 }

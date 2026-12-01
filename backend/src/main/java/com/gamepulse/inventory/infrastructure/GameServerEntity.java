@@ -57,4 +57,9 @@ class GameServerEntity {
         return new GameServer(id, hostId, name, description, gameType,
                 new RuntimeSelection(runtimeType, selector), createdAt);
     }
+
+    void changeRuntime(RuntimeSelection runtime) {
+        runtimeType = runtime.type();
+        selector = runtime.selector();
+    }
 }

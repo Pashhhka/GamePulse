@@ -1,0 +1,361 @@
+package com.gamepulse;
+
+import com.gamepulse.identity.application.IdentityService.Tokens;
+import org.flywaydb.core.Flyway;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.context.TestConfiguration;
+import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.testcontainers.junit.jupiter.Container;
+import org.testcontainers.junit.jupiter.Testcontainers;
+import org.testcontainers.postgresql.PostgreSQLContainer;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.io.ByteArrayInputStream;
+import java.net.URI;
+import java.net.http.HttpClient;
+import java.net.http.HttpRequest;
+import java.net.http.HttpResponse;
+import java.security.SecureRandom;
+import java.time.Clock;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.ZoneId;
+import java.time.ZoneOffset;
+import java.util.Base64;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+import java.util.concurrent.Callable;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicReference;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+@Testcontainers
+@SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT, properties = "server.address=127.0.0.1")
+class AgentLifecycleIT {
+    private static final JsonMapper JSON = JsonMapper.shared();
+    private static final String MACHINE = "ab".repeat(32);
+    private static final String OTHER_MACHINE = "cd".repeat(32);
+    private static final String AGENT_API = "/agent";
+    @Container
+    private static final PostgreSQLContainer DB = new PostgreSQLContainer("postgres:18.7-trixie");
+
+    @DynamicPropertySource
+    static void settings(DynamicPropertyRegistry registry) {
+        String secret = Base64.getEncoder().encodeToString(new SecureRandom().generateSeed(32));
+        registry.add("GAMEPULSE_JWT_SECRET", () -> secret);
+        registry.add("spring.datasource.url", DB::getJdbcUrl);
+        registry.add("spring.datasource.username", DB::getUsername);
+        registry.add("spring.datasource.password", DB::getPassword);
+    }
+
+    @TestConfiguration(proxyBeanMethods = false)
+    static class TestTime {
+        @Bean @Primary
+        MutableClock clock() {
+            return new MutableClock();
+        }
+    }
+
+    static final class MutableClock extends Clock {
+        private final AtomicReference<Instant> time = new AtomicReference<>(Instant.parse("2026-12-01T00:00:00Z"));
+        @Override public ZoneId getZone() { return ZoneOffset.UTC; }
+        @Override public Clock withZone(ZoneId zone) { return Clock.fixed(instant(), zone); }
+        @Override public Instant instant() { return time.get(); }
+        void advance(long seconds) { time.updateAndGet(previous -> previous.plusSeconds(seconds)); }
+    }
+
+    @LocalServerPort private int port;
+    @Autowired private JdbcTemplate jdbc;
+    @Autowired private Tokens tokens;
+    @Autowired private MutableClock clock;
+    private String owner;
+    private String outsider;
+
+    @BeforeEach
+    void setup() {
+        clock.advance(901);
+        owner = user();
+        outsider = user();
+    }
+
+    @Test
+    void migratesLegacyDisabledStatusWithoutKeepingAlias() {
+        String schema = "gp004_upgrade";
+        Flyway.configure().dataSource(jdbc.getDataSource()).schemas(schema).target("3").load().migrate();
+        UUID id = UUID.randomUUID();
+        jdbc.update("insert into gp004_upgrade.app_user values (?, 'fixture@example.test', 'Fixture', 'unused', now())", id);
+        jdbc.update("insert into gp004_upgrade.host (id, owner_id, name, created_at) values (?, ?, 'Host', now())", id, id);
+        jdbc.update("""
+                insert into gp004_upgrade.game_server
+                (id, host_id, name, game_type, runtime_type, normalized_selector, created_at)
+                values (?, ?, 'Server', 'GENERIC', 'DOCKER', 'legacy', now())
+                """, id, id);
+        jdbc.update("insert into gp004_upgrade.agent values (?, ?, 'DISABLED')", id, id);
+        Flyway.configure().dataSource(jdbc.getDataSource()).schemas(schema).load().migrate();
+        assertEquals("REVOKED", jdbc.queryForObject("select status from gp004_upgrade.agent where id = ?", String.class, id));
+        assertThrows(org.springframework.dao.DataIntegrityViolationException.class, () ->
+                jdbc.update("update gp004_upgrade.agent set status='DISABLED' where id = ?", id));
+    }
+
+    @Test
+    void enrollHeartbeatRevokeAndReconnectSameRecord() throws Exception {
+        assertEquals(4, jdbc.queryForObject("select count(*) from flyway_schema_history where success", Integer.class));
+        String server = server(host(), "mc-one");
+        var pending = result(call("GET", server + "/agent", owner, null), 200);
+        assertEquals("PENDING", pending.path("status").asString());
+        problem(call("GET", server + "/agent", outsider, null), 404, "RESOURCE_NOT_FOUND");
+        problem(call("POST", server + "/agent/enrollment-token", outsider, null), 404, "RESOURCE_NOT_FOUND");
+        String first = issue(server);
+        String current = issue(server);
+        problem(enroll(first, MACHINE), 401, "INVALID_ENROLLMENT_TOKEN");
+        var enrolled = enroll(current, MACHINE);
+        assertEquals("no-store", enrolled.headers().firstValue("Cache-Control").orElseThrow());
+        var connected = result(enrolled, 200);
+        String credential = connected.path("agentToken").asString();
+        assertEquals(pending.path("id"), connected.path("agentId"));
+        assertEquals(32, Base64.getUrlDecoder().decode(credential).length);
+        assertEquals(32, jdbc.queryForObject("select octet_length(credential_digest) from agent where id = ?",
+                Integer.class, UUID.fromString(pending.path("id").asString())));
+        problem(enroll(current, MACHINE), 401, "INVALID_ENROLLMENT_TOKEN");
+        problem(call("POST", server + "/agent/enrollment-token", owner, null), 409, "AGENT_ALREADY_CONNECTED");
+        problem(call("GET", AGENT_API + "/config", owner, null), 401, "INVALID_AGENT_TOKEN");
+        problem(call("GET", server + "/agent", credential, null), 401, "UNAUTHORIZED");
+
+        clock.advance(45);
+        assertStatus(server, "ONLINE");
+        clock.advance(1);
+        assertStatus(server, "OFFLINE");
+        assertEquals("OFFLINE", result(call("GET", server, owner, null), 200).path("agent").path("status").asString());
+        result(control(credential, 1), 200);
+        assertStatus(server, "ONLINE");
+        assertEquals(204, call("POST", server + "/agent/revoke", owner, null).statusCode());
+        assertEquals(204, call("POST", server + "/agent/revoke", owner, null).statusCode());
+        assertStatus(server, "REVOKED");
+        problem(control(credential, 1), 401, "INVALID_AGENT_TOKEN");
+        String replacement = issue(server);
+        assertStatus(server, "PENDING");
+        var reconnected = result(enroll(replacement, MACHINE), 200);
+        assertEquals(pending.path("id"), reconnected.path("agentId"));
+        problem(call("GET", AGENT_API + "/config", credential, null), 401, "INVALID_AGENT_TOKEN");
+        assertEquals(200, call("GET", AGENT_API + "/config", reconnected.path("agentToken").asString(), null).statusCode());
+    }
+
+    @Test
+    void enrollmentExpiresAndRevocationInvalidatesUnconsumedTokens() throws Exception {
+        String server = server(host(), "mc-one");
+        String expiring = issue(server);
+        clock.advance(900);
+        problem(enroll(expiring, MACHINE), 401, "INVALID_ENROLLMENT_TOKEN");
+        String pending = issue(server);
+        assertEquals(204, call("POST", server + "/agent/revoke", owner, null).statusCode());
+        problem(enroll(pending, MACHINE), 401, "INVALID_ENROLLMENT_TOKEN");
+    }
+
+    @Test
+    void sameHostWorksAndWrongMachineLeavesEnrollmentUsable() throws Exception {
+        String host = host();
+        String first = server(host, "mc-one");
+        assertEquals(200, enroll(issue(first), MACHINE).statusCode());
+        String second = server(host, "mc-two");
+        String token = issue(second);
+        problem(enroll(token, OTHER_MACHINE), 409, "MACHINE_ID_MISMATCH");
+        assertEquals(200, enroll(token, MACHINE).statusCode());
+    }
+
+    @Test
+    void concurrentTokensAndMachineBindingRemainUnique() throws Exception {
+        String first = server(host(), "mc-one");
+        String firstToken = issue(first);
+        var use = race(() -> enroll(firstToken, MACHINE), () -> enroll(firstToken, MACHINE));
+        assertEquals(List.of(200, 401), statuses(use));
+        String a = issue(server(host(), "mc-two"));
+        String b = issue(server(host(), "mc-three"));
+        var machines = race(() -> enroll(a, OTHER_MACHINE), () -> enroll(b, OTHER_MACHINE));
+        assertEquals(List.of(200, 409), statuses(machines));
+    }
+
+    @Test
+    void racingRevokeAndDeleteCannotRestoreAccess() throws Exception {
+        String revocable = server(host(), "mc-one");
+        String token = issue(revocable);
+        var revoked = race(() -> enroll(token, MACHINE), () -> call("POST", revocable + "/agent/revoke", owner, null));
+        assertEquals(204, revoked.get(1).statusCode());
+        assertStatus(revocable, "REVOKED");
+        if (revoked.getFirst().statusCode() == 200) {
+            String credential = json(revoked.getFirst()).path("agentToken").asString();
+            problem(control(credential, 1), 401, "INVALID_AGENT_TOKEN");
+        } else {
+            problem(revoked.getFirst(), 401, "INVALID_ENROLLMENT_TOKEN");
+        }
+
+        String deletable = server(host(), "mc-two");
+        String deleteToken = issue(deletable);
+        var deleted = race(() -> enroll(deleteToken, OTHER_MACHINE), () -> call("DELETE", deletable, owner, null));
+        assertEquals(204, deleted.get(1).statusCode());
+        if (deleted.getFirst().statusCode() == 200) {
+            String credential = json(deleted.getFirst()).path("agentToken").asString();
+            problem(control(credential, 1), 401, "INVALID_AGENT_TOKEN");
+        } else {
+            problem(deleted.getFirst(), 401, "INVALID_ENROLLMENT_TOKEN");
+        }
+        problem(enroll(deleteToken, OTHER_MACHINE), 401, "INVALID_ENROLLMENT_TOKEN");
+    }
+
+    @Test
+    void compareAndSetConfigurationRollsBackSelectorConflictAndKeepsHeartbeatDuringPause() throws Exception {
+        String host = host();
+        String server = server(host, "mc-one");
+        server(host, "mc-two");
+        String credential = result(enroll(issue(server), MACHINE), 200).path("agentToken").asString();
+        problem(call("PUT", server + "/config", outsider, update(1, "mc-one", true)), 404, "RESOURCE_NOT_FOUND");
+        problem(call("PUT", server + "/config", owner, Map.of("expectedVersion", 2, "bad", true)),
+                409, "CONFIG_VERSION_CONFLICT");
+        assertEquals(1, result(call("PUT", server + "/config", owner, update(1, "mc-one", true)), 200)
+                .path("version").asInt());
+        problem(call("PUT", server + "/config", owner, update(1, "mc-two", false)), 409, "SELECTOR_ALREADY_EXISTS");
+        var unchanged = result(call("GET", server + "/config", owner, null), 200);
+        assertEquals(1, unchanged.path("version").asInt());
+        assertTrue(unchanged.path("monitoringEnabled").asBoolean());
+        assertEquals(2, result(call("PUT", server + "/config", owner, update(1, "mc-new", false)), 200)
+                .path("version").asInt());
+        clock.advance(1);
+        var heartbeat = result(control(credential, 1), 200);
+        assertFalse(heartbeat.path("monitoringEnabled").asBoolean());
+        assertEquals(2, heartbeat.path("desiredConfigVersion").asInt());
+        assertEquals("mc-new", result(call("GET", AGENT_API + "/config", credential, null), 200)
+                .path("runtimeConfig").path("containerName").asString());
+        result(call("POST", AGENT_API + "/control", credential,
+                Map.of("agentVersion", "dev", "appliedConfigVersion", 1, "configStatus", "FAILED")), 200);
+        var agent = result(call("GET", server + "/agent", owner, null), 200);
+        assertEquals("ONLINE", agent.path("status").asString());
+        assertEquals("FAILED", agent.path("configStatus").asString());
+        assertEquals(1, agent.path("appliedConfigVersion").asInt());
+    }
+
+    @Test
+    void enforcesIssuanceEnrollmentAndStreamingBodyLimits() throws Exception {
+        String server = server(host(), "mc-one");
+        for (int i = 0; i < 5; i++) {
+            issue(server);
+        }
+        var response = call("POST", server + "/agent/enrollment-token", owner, null);
+        problem(response, 429, "RATE_LIMIT_EXCEEDED");
+        assertTrue(response.headers().firstValue("Retry-After").isPresent());
+        byte[] oversized = "x".repeat(16385).getBytes(java.nio.charset.StandardCharsets.UTF_8);
+        for (var body : List.of(HttpRequest.BodyPublishers.ofByteArray(oversized),
+                HttpRequest.BodyPublishers.ofInputStream(() -> new ByteArrayInputStream(oversized)))) {
+            problem(send(request(AGENT_API + "/enroll", null).header("Content-Type", "application/json")
+                    .POST(body).build()), 413, "REQUEST_TOO_LARGE");
+        }
+        for (int i = 0; i < 8; i++) {
+            problem(enroll("bad", MACHINE), 401, "INVALID_ENROLLMENT_TOKEN");
+        }
+        problem(enroll("bad", MACHINE), 429, "RATE_LIMIT_EXCEEDED");
+    }
+
+    private Map<String, Object> update(int version, String name, boolean enabled) {
+        return Map.of("expectedVersion", version, "intervalSeconds", 15, "monitoringEnabled", enabled,
+                "runtimeType", "DOCKER", "runtimeConfig", Map.of("containerName", name));
+    }
+
+    private void assertStatus(String server, String status) throws Exception {
+        assertEquals(status, result(call("GET", server + "/agent", owner, null), 200).path("status").asString());
+    }
+
+    private HttpResponse<String> enroll(String token, String machine) throws Exception {
+        return call("POST", AGENT_API + "/enroll", null,
+                Map.of("enrollmentToken", token, "machineId", machine, "agentVersion", "dev"));
+    }
+
+    private HttpResponse<String> control(String token, int applied) throws Exception {
+        return call("POST", AGENT_API + "/control", token,
+                Map.of("agentVersion", "dev", "appliedConfigVersion", applied, "configStatus", "APPLIED"));
+    }
+
+    private String issue(String server) throws Exception {
+        var response = call("POST", server + "/agent/enrollment-token", owner, null);
+        assertEquals("no-store", response.headers().firstValue("Cache-Control").orElseThrow());
+        return result(response, 201).path("enrollmentToken").asString();
+    }
+
+    private String user() {
+        UUID id = UUID.randomUUID();
+        jdbc.update("insert into app_user values (?, ?, ?, ?, now())", id, id + "@example.test", "Fixture", "unused");
+        return tokens.issue(id);
+    }
+
+    private String host() throws Exception {
+        return "/hosts/" + result(call("POST", "/hosts", owner, Map.of("name", "Host")), 201).path("id").asString();
+    }
+
+    private String server(String host, String selector) throws Exception {
+        return "/game-servers/" + result(call("POST", host + "/game-servers", owner,
+                Map.of("name", "Server", "gameType", "GENERIC", "monitoringConfig",
+                        Map.of("runtimeType", "DOCKER", "runtimeConfig", Map.of("containerName", selector)))), 201)
+                .path("id").asString();
+    }
+
+    private HttpRequest.Builder request(String path, String token) {
+        var request = HttpRequest.newBuilder(URI.create("http://127.0.0.1:" + port + "/api/v1" + path))
+                .timeout(Duration.ofSeconds(15));
+        if (token != null) {
+            request.header("Authorization", "Bearer " + token);
+        }
+        return request;
+    }
+
+    private HttpResponse<String> call(String method, String path, String token, Object input) throws Exception {
+        var request = request(path, token);
+        if (input == null) {
+            request.method(method, HttpRequest.BodyPublishers.noBody());
+        } else {
+            request.header("Content-Type", "application/json")
+                    .method(method, HttpRequest.BodyPublishers.ofString(JSON.writeValueAsString(input)));
+        }
+        return send(request.build());
+    }
+
+    private static HttpResponse<String> send(HttpRequest request) throws Exception {
+        try (var http = HttpClient.newBuilder().version(HttpClient.Version.HTTP_1_1).build()) {
+            return http.send(request, HttpResponse.BodyHandlers.ofString());
+        }
+    }
+
+    private static JsonNode json(HttpResponse<String> response) {
+        return JSON.readTree(response.body());
+    }
+
+    private static JsonNode result(HttpResponse<String> response, int status) {
+        assertEquals(status, response.statusCode());
+        return json(response);
+    }
+
+    private static void problem(HttpResponse<String> response, int status, String code) {
+        assertEquals(code, result(response, status).path("code").asString());
+    }
+
+    private static List<Integer> statuses(List<HttpResponse<String>> responses) {
+        return responses.stream().map(HttpResponse::statusCode).sorted().toList();
+    }
+
+    private static <T> List<T> race(Callable<T> first, Callable<T> second) throws Exception {
+        CountDownLatch gate = new CountDownLatch(2);
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            var a = executor.submit(() -> { gate.countDown(); gate.await(); return first.call(); });
+            var b = executor.submit(() -> { gate.countDown(); gate.await(); return second.call(); });
+            return List.of(a.get(), b.get());
+        }
+    }
+}

@@ -24,7 +24,10 @@ class OpenApiContractTest {
             Map<?, ?> paths = (Map<?, ?>) specification.get("paths");
             assertEquals(Set.of("/actuator/health", "/api/v1/auth/register", "/api/v1/auth/login",
                     "/api/v1/auth/me", "/api/v1/hosts", "/api/v1/hosts/{hostId}",
-                    "/api/v1/hosts/{hostId}/game-servers", "/api/v1/game-servers/{serverId}"), paths.keySet());
+                    "/api/v1/hosts/{hostId}/game-servers", "/api/v1/game-servers/{serverId}",
+                    "/api/v1/game-servers/{serverId}/agent", "/api/v1/game-servers/{serverId}/agent/enrollment-token",
+                    "/api/v1/game-servers/{serverId}/agent/revoke", "/api/v1/game-servers/{serverId}/config",
+                    "/api/v1/agent/enroll", "/api/v1/agent/control", "/api/v1/agent/config"), paths.keySet());
 
             Map<?, ?> health = (Map<?, ?>) paths.get("/actuator/health");
             Map<?, ?> operation = (Map<?, ?>) health.get("get");

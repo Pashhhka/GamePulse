@@ -122,7 +122,14 @@ class IdentityConfiguration {
         var inventory = new OrRequestMatcher(paths.matcher("/api/v1/hosts"),
                 paths.matcher("/api/v1/hosts/{hostId}"), paths.matcher("/api/v1/hosts/{hostId}/game-servers"),
                 paths.matcher("/api/v1/game-servers/{serverId}"));
-        var protectedRoutes = new OrRequestMatcher(me, inventory);
+        var agentUser = new OrRequestMatcher(paths.matcher("/api/v1/game-servers/{serverId}/agent"),
+                paths.matcher("/api/v1/game-servers/{serverId}/agent/enrollment-token"),
+                paths.matcher("/api/v1/game-servers/{serverId}/agent/revoke"),
+                paths.matcher("/api/v1/game-servers/{serverId}/config"));
+        var protectedRoutes = new OrRequestMatcher(me, inventory, agentUser);
+        var agentProtocol = new OrRequestMatcher(paths.matcher(HttpMethod.POST, "/api/v1/agent/enroll"),
+                paths.matcher(HttpMethod.POST, "/api/v1/agent/control"),
+                paths.matcher(HttpMethod.GET, "/api/v1/agent/config"));
         AuthenticationEntryPoint unauthorized = (request, response, failure) ->
                 problems.resolveException(request, response, null, ApiProblem.UNAUTHORIZED.failure());
         DefaultBearerTokenResolver bearer = new DefaultBearerTokenResolver();
@@ -133,7 +140,7 @@ class IdentityConfiguration {
                 .requestCache(AbstractHttpConfigurer::disable)
                 .authorizeHttpRequests(rules -> {
                     rules.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
-                            .requestMatchers(register, login, paths.matcher(HttpMethod.GET, "/actuator/health"))
+                            .requestMatchers(register, login, agentProtocol, paths.matcher(HttpMethod.GET, "/actuator/health"))
                             .permitAll();
                     if (environment.acceptsProfiles(Profiles.of("local"))) {
                         rules.requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/openapi.yaml",

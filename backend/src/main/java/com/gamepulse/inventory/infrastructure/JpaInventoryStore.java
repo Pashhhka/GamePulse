@@ -1,6 +1,7 @@
 package com.gamepulse.inventory.infrastructure;
 
 import com.gamepulse.inventory.application.Inventory.Paging;
+import com.gamepulse.inventory.application.Inventory.AgentTarget;
 import com.gamepulse.inventory.application.Inventory.Store;
 import com.gamepulse.inventory.application.InventoryFailure;
 import com.gamepulse.inventory.application.InventoryFailure.Reason;
@@ -99,6 +100,36 @@ class JpaInventoryStore implements Store {
         entities.remove(entities.find(GameServerEntity.class, id));
     }
 
+    @Override
+    public Optional<AgentTarget> lockForAgent(UUID owner, UUID serverId) {
+        String query = "select h.id from HostEntity h, GameServerEntity s where s.id = :server and s.hostId = h.id";
+        var lookup = entities.createQuery(owner == null ? query : query + " and h.ownerId = :owner", UUID.class)
+                .setParameter("server", serverId);
+        if (owner != null) {
+            lookup.setParameter("owner", owner);
+        }
+        return lookup.getResultList().stream().findFirst().flatMap(host -> {
+            HostEntity lockedHost = entities.find(HostEntity.class, host, LockModeType.PESSIMISTIC_WRITE);
+            if (lockedHost == null || (owner != null && !owner.equals(lockedHost.ownerId()))) {
+                return Optional.empty();
+            }
+            return findServer(lockedHost.ownerId(), serverId, true)
+                    .map(server -> new AgentTarget(server, lockedHost.machineId()));
+        });
+    }
+
+    @Override
+    public void bindMachine(UUID hostId, String machineId, String hostname, String os) {
+        entities.find(HostEntity.class, hostId).bindMachine(machineId, hostname, os);
+        flush(RESOURCE_NOT_FOUND);
+    }
+
+    @Override
+    public void changeRuntime(GameServer server) {
+        entities.find(GameServerEntity.class, server.id()).changeRuntime(server.runtime());
+        flush(RESOURCE_NOT_FOUND);
+    }
+
     private void flush(Reason hostConstraintFailure) {
         try {
             entities.flush();
@@ -115,6 +146,9 @@ class JpaInventoryStore implements Store {
                 }
                 if ("23505".equals(state) && "uk_game_server_host_selector".equals(constraint)) {
                     throw new InventoryFailure(SELECTOR_ALREADY_EXISTS);
+                }
+                if ("23505".equals(state) && "uk_host_owner_machine_id".equals(constraint)) {
+                    throw new InventoryFailure(MACHINE_ID_MISMATCH);
                 }
             }
             throw failure;

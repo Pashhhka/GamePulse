@@ -62,17 +62,21 @@ final class InventoryRequests {
         GameType game = enumValue(GameType.class, text(input, "gameType", true));
         JsonNode config = input.get("monitoringConfig");
         fields(config, "intervalSeconds", "runtimeType", "runtimeConfig", "gameConfig");
-        Type type = enumValue(Type.class, text(config, "runtimeType", true));
-        String selectorField = type == Type.DOCKER ? "containerName" : "unitName";
-        JsonNode runtime = config.get("runtimeConfig");
-        fields(runtime, selectorField);
-        RuntimeSelection selection = new RuntimeSelection(type, text(runtime, selectorField, true));
+        RuntimeSelection selection = runtime(config);
         Integer interval = config.has("intervalSeconds") ? integer(config.get("intervalSeconds")) : null;
         return new ServerCreate(text(input, "name", true), text(input, "description", false), game, selection,
                 new InitialSettings(interval, minecraft(config.get("gameConfig"))));
     }
 
-    private static MinecraftInput minecraft(JsonNode config) {
+    static RuntimeSelection runtime(JsonNode config) {
+        Type type = enumValue(Type.class, text(config, "runtimeType", true));
+        String selectorField = type == Type.DOCKER ? "containerName" : "unitName";
+        JsonNode runtime = config.get("runtimeConfig");
+        fields(runtime, selectorField);
+        return new RuntimeSelection(type, text(runtime, selectorField, true));
+    }
+
+    static MinecraftInput minecraft(JsonNode config) {
         if (config == null || config.isNull()) {
             return null;
         }
@@ -86,14 +90,14 @@ final class InventoryRequests {
                 rcon != null && rcon.booleanValue(), rconPort == null || rconPort.isNull() ? null : integer(rconPort));
     }
 
-    private static int integer(JsonNode value) {
+    static int integer(JsonNode value) {
         if (value == null || !value.isIntegralNumber() || !value.canConvertToInt()) {
             throw new InventoryFailure(INVALID_REQUEST);
         }
         return value.asInt();
     }
 
-    private static <T extends Enum<T>> T enumValue(Class<T> type, String value) {
+    static <T extends Enum<T>> T enumValue(Class<T> type, String value) {
         try {
             return Enum.valueOf(type, value);
         } catch (IllegalArgumentException invalid) {

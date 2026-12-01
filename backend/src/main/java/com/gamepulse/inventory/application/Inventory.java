@@ -32,6 +32,9 @@ public final class Inventory {
     public record MetadataPatch(String name, boolean descriptionPresent, String description) {
     }
 
+    public record AgentTarget(GameServer server, String machineId) {
+    }
+
     public interface Store {
         List<Host> listHosts(UUID ownerId, Paging paging);
         Optional<Host> findHost(UUID ownerId, UUID hostId, boolean lock);
@@ -43,6 +46,9 @@ public final class Inventory {
         void insertServer(GameServer server);
         void updateServer(GameServer server);
         void deleteServer(UUID serverId);
+        Optional<AgentTarget> lockForAgent(UUID owner, UUID serverId);
+        void bindMachine(UUID hostId, String machineId, String hostname, String os);
+        void changeRuntime(GameServer server);
     }
 
     private final Store store;
@@ -109,6 +115,28 @@ public final class Inventory {
     public void deleteServer(UUID owner, UUID id) {
         requireServer(owner, id, true);
         store.deleteServer(id);
+    }
+
+    public AgentTarget lockForAgent(UUID owner, UUID serverId) {
+        return store.lockForAgent(owner, serverId).orElseThrow(() -> new InventoryFailure(RESOURCE_NOT_FOUND));
+    }
+
+    public void bindMachine(AgentTarget target, String machineId, String hostname, String os) {
+        if (target.machineId() == null) {
+            store.bindMachine(target.server().hostId(), machineId, hostname, os);
+        } else if (!target.machineId().equals(machineId)) {
+            throw new InventoryFailure(InventoryFailure.Reason.MACHINE_ID_MISMATCH);
+        }
+    }
+
+    public GameServer changeRuntime(GameServer server, RuntimeSelection selection) {
+        if (server.runtime().equals(selection)) {
+            return server;
+        }
+        GameServer changed = new GameServer(server.id(), server.hostId(), server.name(), server.description(),
+                server.gameType(), selection, server.createdAt());
+        store.changeRuntime(changed);
+        return changed;
     }
 
     private Host requireHost(UUID owner, UUID id, boolean lock) {
