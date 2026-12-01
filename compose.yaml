@@ -10,6 +10,7 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/gamepulse
       SPRING_DATASOURCE_USERNAME: gamepulse
       SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      GAMEPULSE_JWT_SECRET: ${GAMEPULSE_JWT_SECRET:?Set GAMEPULSE_JWT_SECRET in .env}
 
   db:
     image: postgres:18.7-trixie

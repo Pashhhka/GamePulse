@@ -1,6 +1,14 @@
+server:
+  forward-headers-strategy: none
+
 spring:
   application:
     name: gamepulse-backend
+  datasource:
+    hikari:
+      data-source-properties:
+        # Keep SQLSTATE and the main error message without server details such as duplicate values.
+        "[logServerErrorDetail]": "false"
   jpa:
     open-in-view: false
     hibernate:

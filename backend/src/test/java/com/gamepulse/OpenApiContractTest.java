@@ -14,14 +14,15 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 
 class OpenApiContractTest {
     @Test
-    void packagesOpenApi31WithOnlyTheHealthOperation() throws Exception {
+    void packagesOpenApi31WithHealthAndIdentityOperations() throws Exception {
         Yaml yaml = new Yaml(new SafeConstructor(new LoaderOptions()));
         try (InputStream input = new ClassPathResource("contracts/openapi.yaml").getInputStream()) {
             Map<?, ?> specification = yaml.load(input);
             assertEquals("3.1.0", specification.get("openapi"));
 
             Map<?, ?> paths = (Map<?, ?>) specification.get("paths");
-            assertEquals(Set.of("/actuator/health"), paths.keySet());
+            assertEquals(Set.of("/actuator/health", "/api/v1/auth/register", "/api/v1/auth/login",
+                    "/api/v1/auth/me"), paths.keySet());
 
             Map<?, ?> health = (Map<?, ?>) paths.get("/actuator/health");
             Map<?, ?> operation = (Map<?, ?>) health.get("get");
