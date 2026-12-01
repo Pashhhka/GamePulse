@@ -1,0 +1,39 @@
+# Local AI instructions
+AGENTS.md
+/docs/prompts/
+
+# Local automation and cloud configuration
+/.agents/
+/.codex/
+/.aws/
+
+# Environment and secrets
+.env
+.env.*
+!.env.example
+
+# Java / Maven
+**/target/
+*.class
+/backend/.mvn/wrapper/maven-wrapper.jar
+
+# Go build artifacts
+/agent/bin/
+*.exe
+
+# IDE
+.idea/
+.vscode/
+*.iml
+
+# Logs and temporary files
+*.log
+*.tmp
+
+# JMeter generated results
+/tests/load/results/
+*.jtl
+
+# Operating system files
+.DS_Store
+Thumbs.db

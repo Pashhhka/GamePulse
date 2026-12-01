@@ -1,0 +1,87 @@
+# API: согласованный каркас
+
+APPROVED — маршруты, модель авторизации и семантика. Примеры DTO не заменяют OpenAPI. Параметры пагинации и размеры — рабочие defaults, изменения согласовать.
+
+## 2. Контракты HTTP API
+
+APPROVED: префикс /api/v1, JSON, UTC ISO-8601, REST для ресурсов; команды enrollment/revoke/control допустимы как POST. Конкретные DTO, обязательность полей, enum и operationId уточнить в openapi.yaml до реализации. OpenAPI 3.1 при совместимости выбранного springdoc. Два securitySchemes HTTP bearer (UserJwt, AgentToken), enrollment и auth public. UserJwt не является OAuth2 flow. Схема enrollment token задается в request body. Не использовать коды успеха/ошибок произвольно.
+
+### 2.1 Маршруты пользователя
+
+| Method | Path (после /api/v1) | Назначение |
+|---|---|---|
+| POST | /auth/register | Регистрация, 201 |
+| POST | /auth/login | JWT, 200 |
+| GET | /auth/me | Данные текущего пользователя без секретов |
+| GET, POST | /hosts | Список, создание |
+| GET, PATCH, DELETE | /hosts/{hostId} | Чтение, изменение, удаление с ограничениями |
+| GET, POST | /hosts/{hostId}/game-servers | Список/создание серверов хоста; при создании Agent PENDING и config атомарно |
+| GET, PATCH, DELETE | /game-servers/{serverId} | Чтение/изменение/удаление; gameType и hostId неизменяемы |
+| GET, PUT | /game-servers/{serverId}/config | Чтение/полная замена изменяемых параметров мониторинга, версионирование |
+| GET | /game-servers/{serverId}/agent | Состояние агента и примененная версия без credentials |
+| POST | /game-servers/{serverId}/agent/enrollment-token | Выдача/перевыпуск токена (при активных credentials сначала revoke) |
+| POST | /game-servers/{serverId}/agent/revoke | Отзыв доступа, идемпотентное отключение |
+| GET | /hosts/{hostId}/metrics/current | Текущие метрики хоста |
+| GET | /game-servers/{serverId}/metrics/current | Текущие метрики игрового экземпляра |
+| GET | /hosts/{hostId}/metrics/history | История metricType, from, to |
+| GET | /game-servers/{serverId}/metrics/history | История metricType, from, to |
+| GET, POST | /groups | Список/создание групп |
+| GET, PATCH, DELETE | /groups/{groupId} | Управление группой |
+| PUT, DELETE | /groups/{groupId}/members/{serverId} | Идемпотентное добавление/исключение сервера |
+| GET | /groups/{groupId}/metrics/current | Текущая агрегация отдельно для host/runtime/game; value, availableSources, totalSources |
+| GET | /notifications | Список уведомлений |
+| PATCH | /notifications/{notificationId} | Отметка прочтения |
+
+История групп — DEFERRED, не реализовывать в MVP. Удаление физическое по DOMAIN.md и утвержденному проекту БД. Для списков page/size (default 20, max 100); для истории один metricType, полуоткрытый интервал [from,to), не более 7 суток, сортировка по времени, ограничение max 121000 точек (7 суток при 5 с = 120960). При необходимости предусмотреть пагинацию истории; не обрезать молча. Актуальные показатели содержат recordedAt и признак/значение недоступности; устаревшие не выдавать за актуальные. Не смешивать значения host CPU и runtime CPU. Для агрегации вернуть coverage; null если нет доступных данных. Правила — в DATABASE.md.
+
+### 2.2 Маршруты агента
+
+| Method | Path (после /api/v1) | Назначение |
+|---|---|---|
+| POST | /agent/enroll | Одноразовое подключение |
+| POST | /agent/control | Heartbeat + polling + appliedConfigVersion, configStatus; возвращает desiredConfigVersion и monitoringEnabled |
+| GET | /agent/config | Полная текущая конфигурация при старте или изменении версии |
+| POST | /agent/metrics | Пакет числовых метрик и независимых состояний; 200 после фиксации |
+
+Control работает каждые 15 с независимо от мониторинга; GET config вызывается при старте и изменении версии. Agent Token используется на трех последних endpoints. Повторные успешные аутентифицированные обращения обновляют lastSeenAt серверным временем; валидность метрик отдельно. При pause не отправлять метрики, продолжать control. Не открывать HTTP listener в агенте. Config response включает gameType из GameServer, version, collectionInterval, monitoringEnabled, runtimeType и соответствующий runtimeConfig, gameConfig без секретов. PUT config проверяет неизменяемый gameType и обновляет версию только при изменении; конкурентные обновления не должны теряться (expectedVersion/409 как кандидат).
+
+### 2.3 Пример пакета
+
+```json
+{
+  "configVersion": 3,
+  "collectedAt": "2026-12-01T12:00:00Z",
+  "hostMetrics": {"cpuUsage": 42.5, "memoryUsedBytes": 4294967296},
+  "runtimeMetrics": {"cpuUsage": 20.3, "memoryUsedBytes": 2147483648},
+  "gameMetrics": {"playersOnline": 15},
+  "runtimeStatus": "RUNNING",
+  "gameInterfaceStatus": "AVAILABLE"
+}
+```
+
+Это частичный пакет. Полный каталог JSON: hostMetrics cpuUsage/memoryUsedBytes/memoryTotalBytes/diskUsedBytes/diskTotalBytes; runtimeMetrics cpuUsage/memoryUsedBytes; gameMetrics playersOnline/playersMax/tps. Generic gameMetrics пустой/отсутствует, gameInterfaceStatus NOT_APPLICABLE. Отсутствующие числовые поля не заменять нулями. Запрещать неизвестные типы/невалидные значения; clock window по согласованному проекту БД. Метки времени относятся к циклу сбора. receivedAt добавляется сервером, не клиентом.
+
+Ответ после commit: {"accepted":true,"desiredConfigVersion":3,"monitoringEnabled":true}. accepted означает обработку валидного пакета, не сохранение каждой host-метрики (резервные данные игнорируются). Повторная отправка с прежним collectedAt не дублирует строки и уведомления. Не обещать exactly-once transport. Политика stale config: 409 CONFIG_VERSION_MISMATCH, агент получает config, локально сохраняет прежнюю валидную конфигурацию при ошибке, сообщает ошибку через control, Backend не принимает метрики старой версии; при pause 409 MONITORING_PAUSED. Сохранять локальный кэш, но при подтвержденном конфликте/паузе не отправлять метрики до применения допустимой версии. Не повторять заведомо отклоненные пакеты, не накапливать историю.
+
+### 2.4 Ошибки
+
+| HTTP | Смысл |
+|---|---|
+| 200/201/204 | Успех / создание / успех без тела |
+| 400 | Некорректные данные |
+| 401 | Отсутствующие, недействительные, истекшие или отозванные credentials |
+| 403 | Запрещенный тип субъекта/операция |
+| 404 | Объект не найден или не принадлежит пользователю |
+| 409 | Конфликт состояния, повторный email, machineId mismatch, устаревшая config |
+| 413 | Превышение размера запроса |
+| 429 | Ограничение частоты |
+| 500 | Внутренняя ошибка без stack trace в ответе |
+
+Единый DTO ошибок: {"code":"CONFIG_VERSION_MISMATCH","message":"Configuration version is outdated"}; при валидации допустим список безопасных fieldErrors, correlationId. Для login/enroll не раскрывать, существует ли учетная запись или токен. Не возвращать секреты в ошибках. Retry сети/5xx/429 с bounded backoff; 400/409 обработать по коду; 401 agent — остановка передачи до исправления credentials. 403/404 не повторять автоматически.
+
+
+## Уточнения контрактов
+- Поля error code — стабильные машинные значения; 401 на недействительный enrollment не раскрывает существование токена. 409 machine mismatch после валидной аутентификации enrollment. 413 для чрезмерного тела. Применение конфигурации сообщается в control (appliedConfigVersion и configStatus); при failed сохраняется локальная последняя валидная версия, но Backend принимает только актуальную.
+- Изменение конфигурации и отзыв/удаление согласовать с конкурентным приемом метрик. Версия увеличивается только при реальном изменении; запрет lost update через согласованный version check. Пауза останавливает сбор, control остается доступен. При возобновлении получить и применить актуальную версию.
+- Не обещать идемпотентность всех POST: enrollment одноразовый, регистрация пользователя уникальна, metrics дедуп по ключу измерения. Принятые данные и переходы не дублировать при повторе.
+- Полные request/response schemas, обязательность, ограничения строк, enum, error examples и operationId в docs/api/openapi.yaml уточняются непосредственно перед соответствующим этапом. Обязательное ревью и валидация YAML до написания обработчиков. Не выдавать пример JSON за готовую спецификацию.
