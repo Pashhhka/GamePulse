@@ -1,0 +1,61 @@
+package com.gamepulse.agent.application;
+
+import com.gamepulse.agent.domain.Agent;
+import com.gamepulse.agent.domain.MonitoringConfig;
+import com.gamepulse.agent.domain.MonitoringConfig.InvalidConfig;
+import com.gamepulse.agent.domain.MonitoringConfig.MinecraftSettings;
+
+import java.time.Instant;
+import java.util.UUID;
+
+public final class AgentProvisioning {
+    public record MinecraftInput(String address, int port, boolean rconEnabled, Integer rconPort) {
+    }
+
+    public record InitialSettings(Integer intervalSeconds, MinecraftInput gameConfig) {
+    }
+
+    public static final class InvalidInitialSettings extends RuntimeException {
+    }
+
+    public record Provisioned(Agent agent, MonitoringConfig config) {
+    }
+
+    public interface Store {
+        void insert(Provisioned records);
+        Provisioned read(UUID serverId);
+    }
+
+    private final Store store;
+
+    public AgentProvisioning(Store store) {
+        this.store = store;
+    }
+
+    public Provisioned create(UUID serverId, boolean minecraft, InitialSettings settings, Instant now) {
+        int interval = settings.intervalSeconds() == null ? 15 : settings.intervalSeconds();
+        if (interval < 5 || interval > 60 || minecraft != (settings.gameConfig() != null)) {
+            throw new InvalidInitialSettings();
+        }
+        MinecraftSettings game = validateGame(settings.gameConfig());
+        Provisioned records = new Provisioned(new Agent(UUID.randomUUID(), serverId, Agent.Status.PENDING),
+                new MonitoringConfig(serverId, 1, interval, true, game, now));
+        store.insert(records);
+        return records;
+    }
+
+    public Provisioned read(UUID serverId) {
+        return store.read(serverId);
+    }
+
+    private static MinecraftSettings validateGame(MinecraftInput input) {
+        if (input == null) {
+            return null;
+        }
+        try {
+            return new MinecraftSettings(input.address(), input.port(), input.rconEnabled(), input.rconPort());
+        } catch (InvalidConfig invalid) {
+            throw new InvalidInitialSettings();
+        }
+    }
+}
