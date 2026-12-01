@@ -1,0 +1,7 @@
+**
+!backend/pom.xml
+!backend/mvnw
+!backend/.mvn/wrapper/maven-wrapper.properties
+!backend/src/main
+!backend/src/main/**
+!docs/api/openapi.yaml

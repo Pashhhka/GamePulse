@@ -1,0 +1,10 @@
+services:
+  backend:
+    environment:
+      SPRING_PROFILES_ACTIVE: local
+    ports:
+      - "127.0.0.1:8080:8080"
+
+  db:
+    ports:
+      - "127.0.0.1:${GAMEPULSE_LOCAL_DB_PORT:-5433}:5432"

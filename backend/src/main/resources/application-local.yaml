@@ -1,0 +1,8 @@
+springdoc:
+  api-docs:
+    enabled: true
+  enable-default-api-docs: false
+  swagger-ui:
+    enabled: true
+    url: /openapi.yaml
+    disable-swagger-default-url: true

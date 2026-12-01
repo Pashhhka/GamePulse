@@ -1,0 +1,33 @@
+openapi: 3.1.0
+info:
+  title: GamePulse API
+  version: 0.0.1
+  description: Техническая проверка состояния Backend и его соединения с PostgreSQL.
+paths:
+  /actuator/health:
+    get:
+      operationId: getHealth
+      summary: Проверить состояние Backend
+      responses:
+        '200':
+          description: Backend работает и PostgreSQL доступен.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    const: UP
+        '503':
+          description: Backend не готов принимать запросы, например PostgreSQL недоступен.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [status]
+                properties:
+                  status:
+                    type: string
+                    enum: [DOWN, OUT_OF_SERVICE]

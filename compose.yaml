@@ -1,0 +1,29 @@
+services:
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/gamepulse
+      SPRING_DATASOURCE_USERNAME: gamepulse
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+
+  db:
+    image: postgres:18.7-trixie
+    environment:
+      POSTGRES_DB: gamepulse
+      POSTGRES_USER: gamepulse
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, gamepulse, -d, gamepulse]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - db-data:/var/lib/postgresql
+
+volumes:
+  db-data:
