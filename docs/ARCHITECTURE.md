@@ -4,6 +4,8 @@ APPROVED
 Один центральный Backend (Java 21 LTS, Spring Boot, Maven, модульный монолит + Clean Architecture) и отдельные агенты Go на Linux; одна PostgreSQL; клиент обращается через REST API. Все соединения агента исходящие HTTPS/JSON, Push метрик + Polling конфигурации. Нет входящего HTTP-сервера агента и Gin, нет Kafka/Redis/Kubernetes. Не требовать открытие входящих портов для GamePulse Agent.
 
 Связи компонентов
+
+Для локального сквозного теста GP-004 используется исходящий HTTP к литеральному loopback с явным разрешением при enrollment. Для рабочего подключения агент проверяет сертификат HTTPS. Тестовое окружение не входит в зависимости бинарника.
 ```
 User / Swagger UI --> Backend REST API
 Agent (Go) ------HTTPS POST metrics / periodic control----> Backend

@@ -103,12 +103,374 @@ paths:
               schema: { $ref: '#/components/schemas/Problem' }
         '413': { $ref: '#/components/responses/TooLarge' }
         '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/hosts:
+    get:
+      operationId: listHosts
+      security:
+        - UserJwt: []
+      parameters:
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+        - name: size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: Успешно.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HostPage' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/InventoryUnauthorized' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    post:
+      operationId: createHost
+      security:
+        - UserJwt: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/HostCreate' }
+      responses:
+        '201':
+          description: Создано.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Host' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/InventoryUnauthorized' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/hosts/{hostId}:
+    parameters:
+      - name: hostId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      operationId: readHost
+      security:
+        - UserJwt: []
+      responses:
+        '200':
+          description: Успешно.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Host' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/InventoryUnauthorized' }
+        '404': { $ref: '#/components/responses/InventoryNotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    patch:
+      operationId: updateHost
+      security:
+        - UserJwt: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MetadataPatch' }
+      responses:
+        '200':
+          description: Успешно.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Host' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/InventoryUnauthorized' }
+        '404': { $ref: '#/components/responses/InventoryNotFound' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    delete:
+      operationId: deleteHost
+      security:
+        - UserJwt: []
+      responses:
+        '204':
+          description: Удалено.
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/InventoryUnauthorized' }
+        '404': { $ref: '#/components/responses/InventoryNotFound' }
+        '409': { $ref: '#/components/responses/InventoryConflict' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/hosts/{hostId}/game-servers:
+    parameters:
+      - name: hostId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      operationId: listGameServers
+      security:
+        - UserJwt: []
+      parameters:
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+        - name: size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: Успешно.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GameServerPage' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/InventoryUnauthorized' }
+        '404': { $ref: '#/components/responses/InventoryNotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    post:
+      operationId: createGameServer
+      security:
+        - UserJwt: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GameServerCreate' }
+      responses:
+        '201':
+          description: Создано.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GameServer' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/InventoryUnauthorized' }
+        '404': { $ref: '#/components/responses/InventoryNotFound' }
+        '409': { $ref: '#/components/responses/InventoryConflict' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/game-servers/{serverId}:
+    parameters:
+      - name: serverId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      operationId: readGameServer
+      security:
+        - UserJwt: []
+      responses:
+        '200':
+          description: Успешно.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GameServer' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/InventoryUnauthorized' }
+        '404': { $ref: '#/components/responses/InventoryNotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    patch:
+      operationId: updateGameServer
+      security:
+        - UserJwt: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MetadataPatch' }
+      responses:
+        '200':
+          description: Успешно.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/GameServer' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/InventoryUnauthorized' }
+        '404': { $ref: '#/components/responses/InventoryNotFound' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    delete:
+      operationId: deleteGameServer
+      security:
+        - UserJwt: []
+      responses:
+        '204':
+          description: Удалено.
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/InventoryUnauthorized' }
+        '404': { $ref: '#/components/responses/InventoryNotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/game-servers/{serverId}/agent:
+    parameters:
+      - name: serverId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      operationId: readAgent
+      security:
+        - UserJwt: []
+      responses:
+        '200':
+          description: Успешно.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentDetails' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/InventoryUnauthorized' }
+        '404': { $ref: '#/components/responses/InventoryNotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/game-servers/{serverId}/agent/enrollment-token:
+    parameters:
+      - name: serverId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      operationId: issueEnrollment
+      security:
+        - UserJwt: []
+      responses:
+        '201':
+          description: Успешно.
+          headers:
+            Cache-Control:
+              required: true
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EnrollmentIssued' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/InventoryUnauthorized' }
+        '404': { $ref: '#/components/responses/InventoryNotFound' }
+        '409': { $ref: '#/components/responses/AgentConflict' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/game-servers/{serverId}/agent/revoke:
+    parameters:
+      - name: serverId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    post:
+      operationId: revokeAgent
+      security:
+        - UserJwt: []
+      responses:
+        '204':
+          description: Доступ отозван.
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/InventoryUnauthorized' }
+        '404': { $ref: '#/components/responses/InventoryNotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/game-servers/{serverId}/config:
+    parameters:
+      - name: serverId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    get:
+      operationId: readServerConfig
+      security:
+        - UserJwt: []
+      responses:
+        '200':
+          description: Успешно.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentConfig' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/InventoryUnauthorized' }
+        '404': { $ref: '#/components/responses/InventoryNotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+    put:
+      operationId: updateServerConfig
+      security:
+        - UserJwt: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ConfigUpdate' }
+      responses:
+        '200':
+          description: Успешно.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentConfig' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/InventoryUnauthorized' }
+        '404': { $ref: '#/components/responses/InventoryNotFound' }
+        '409': { $ref: '#/components/responses/AgentConflict' }
+        '413': { $ref: '#/components/responses/AgentTooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/agent/enroll:
+    post:
+      operationId: enrollAgent
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EnrollRequest' }
+      responses:
+        '200':
+          description: Успешно.
+          headers:
+            Cache-Control:
+              required: true
+              schema: { type: string, const: no-store }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EnrollmentResult' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/EnrollmentUnauthorized' }
+        '409': { $ref: '#/components/responses/AgentConflict' }
+        '413': { $ref: '#/components/responses/AgentTooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '429': { $ref: '#/components/responses/TooManyRequests' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/agent/control:
+    post:
+      operationId: controlAgent
+      security:
+        - AgentToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ControlRequest' }
+      responses:
+        '200':
+          description: Успешно.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ControlResult' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/AgentUnauthorized' }
+        '409': { $ref: '#/components/responses/AgentConflict' }
+        '413': { $ref: '#/components/responses/AgentTooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/agent/config:
+    get:
+      operationId: fetchAgentConfig
+      security:
+        - AgentToken: []
+      responses:
+        '200':
+          description: Успешно.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/AgentConfig' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/AgentUnauthorized' }
+        '500': { $ref: '#/components/responses/InternalError' }
 components:
   securitySchemes:
     UserJwt:
       type: http
       scheme: bearer
       bearerFormat: JWT
+    AgentToken:
+      type: http
+      scheme: bearer
+      bearerFormat: opaque
   schemas:
     Email:
       type: string
@@ -162,7 +524,345 @@ components:
         detail: { type: string }
         instance: { type: string, format: uri-reference }
         code: { type: string }
+    InventoryName:
+      type: string
+      minLength: 1
+      description: От 1 до 100 символов после удаления внешних пробелов.
+    InventoryDescription:
+      type: [string, 'null']
+      maxLength: 1000
+    HostCreate:
+      type: object
+      additionalProperties: false
+      required: [name]
+      properties:
+        name: { $ref: '#/components/schemas/InventoryName' }
+        description: { $ref: '#/components/schemas/InventoryDescription' }
+    MetadataPatch:
+      type: object
+      additionalProperties: false
+      description: Отсутствующие поля сохраняют значения. Явный null очищает описание.
+      properties:
+        name: { $ref: '#/components/schemas/InventoryName' }
+        description: { $ref: '#/components/schemas/InventoryDescription' }
+    Host:
+      type: object
+      required: [id, name, description, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        name: { type: string, minLength: 1, maxLength: 100 }
+        description: { $ref: '#/components/schemas/InventoryDescription' }
+        createdAt: { type: string, format: date-time }
+    GameType:
+      type: string
+      enum: [GENERIC, MINECRAFT]
+    RuntimeType:
+      type: string
+      enum: [DOCKER, SYSTEMD]
+    DockerRuntime:
+      type: object
+      additionalProperties: false
+      required: [containerName]
+      properties:
+        containerName:
+          type: string
+          minLength: 2
+          maxLength: 255
+          pattern: '^[a-zA-Z0-9][a-zA-Z0-9_.-]+$'
+          description: Каноническое имя Docker, регистр сохраняется. 255 символов — предел GamePulse.
+    SystemdRuntime:
+      type: object
+      additionalProperties: false
+      required: [unitName]
+      properties:
+        unitName:
+          type: string
+          maxLength: 255
+          pattern: '^[a-zA-Z0-9_.:-]+(@[a-zA-Z0-9_.:-]+)?\.service$'
+          description: Конкретный сервис или именованный экземпляр шаблона, без escape-последовательностей, масок и путей.
+    MinecraftConfig:
+      type: object
+      additionalProperties: false
+      required: [address, port]
+      properties:
+        address: { type: string, enum: ['127.0.0.1', '::1'] }
+        port: { type: integer, minimum: 1, maximum: 65535 }
+        rconEnabled: { type: boolean, default: false }
+        rconPort: { type: [integer, 'null'], minimum: 1, maximum: 65535 }
+      if:
+        required: [rconEnabled]
+        properties:
+          rconEnabled: { const: true }
+      then:
+        required: [rconPort]
+        properties:
+          rconPort: { type: integer }
+      else:
+        properties:
+          rconPort: { type: 'null' }
+    InitialMonitoringConfig:
+      type: object
+      additionalProperties: false
+      required: [runtimeType, runtimeConfig]
+      properties:
+        intervalSeconds: { type: integer, minimum: 5, maximum: 60, default: 15 }
+        runtimeType: { $ref: '#/components/schemas/RuntimeType' }
+        runtimeConfig: { type: object }
+        gameConfig:
+          anyOf:
+            - $ref: '#/components/schemas/MinecraftConfig'
+            - type: 'null'
+      if:
+        properties:
+          runtimeType: { const: DOCKER }
+      then:
+        properties:
+          runtimeConfig:
+            additionalProperties: false
+            required: [containerName]
+            properties:
+              containerName:
+                type: string
+                pattern: '^\s*[a-zA-Z0-9][a-zA-Z0-9_.-]{1,254}\s*$'
+                description: Удаляются внешние пробелы, затем проверяются шаблон Docker и длина 2–255 ASCII. Регистр сохраняется.
+      else:
+        properties:
+          runtimeConfig:
+            additionalProperties: false
+            required: [unitName]
+            properties:
+              unitName:
+                type: string
+                pattern: '^\s*(?=[a-zA-Z0-9_.:@-]{1,255}\s*$)[a-zA-Z0-9_.:-]+(@[a-zA-Z0-9_.:-]+)?\.service\s*$'
+                description: До 255 ASCII-символов после удаления внешних пробелов.
+    GameServerCreate:
+      type: object
+      additionalProperties: false
+      required: [name, gameType, monitoringConfig]
+      properties:
+        name: { $ref: '#/components/schemas/InventoryName' }
+        description: { $ref: '#/components/schemas/InventoryDescription' }
+        gameType: { $ref: '#/components/schemas/GameType' }
+        monitoringConfig: { $ref: '#/components/schemas/InitialMonitoringConfig' }
+      if:
+        properties:
+          gameType: { const: MINECRAFT }
+      then:
+        properties:
+          monitoringConfig:
+            required: [gameConfig]
+            properties:
+              gameConfig: { $ref: '#/components/schemas/MinecraftConfig' }
+      else:
+        properties:
+          monitoringConfig:
+            properties:
+              gameConfig: { type: 'null' }
+    GameServerSummary:
+      type: object
+      required: [id, hostId, name, description, gameType, createdAt]
+      properties:
+        id: { type: string, format: uuid }
+        hostId: { type: string, format: uuid }
+        name: { type: string, minLength: 1, maxLength: 100 }
+        description: { $ref: '#/components/schemas/InventoryDescription' }
+        gameType: { $ref: '#/components/schemas/GameType' }
+        createdAt: { type: string, format: date-time }
+    GameServer:
+      allOf:
+        - $ref: '#/components/schemas/GameServerSummary'
+        - type: object
+          required: [agent, monitoringConfig]
+          properties:
+            agent:
+              type: object
+              required: [id, status]
+              properties:
+                id: { type: string, format: uuid }
+                status: { $ref: '#/components/schemas/AgentStatus' }
+            monitoringConfig:
+              type: object
+              required: [version, intervalSeconds, monitoringEnabled, runtimeType, runtimeConfig, gameConfig, updatedAt]
+              properties:
+                version: { type: integer, minimum: 1 }
+                intervalSeconds: { type: integer, minimum: 5, maximum: 60 }
+                monitoringEnabled: { type: boolean }
+                runtimeType: { $ref: '#/components/schemas/RuntimeType' }
+                runtimeConfig:
+                  oneOf:
+                    - $ref: '#/components/schemas/DockerRuntime'
+                    - $ref: '#/components/schemas/SystemdRuntime'
+                gameConfig:
+                  anyOf:
+                    - $ref: '#/components/schemas/MinecraftConfig'
+                    - type: 'null'
+                updatedAt: { type: string, format: date-time }
+    InventoryPage:
+      type: object
+      required: [page, size, hasNext]
+      properties:
+        page: { type: integer, minimum: 0 }
+        size: { type: integer, minimum: 1, maximum: 100 }
+        hasNext: { type: boolean }
+    HostPage:
+      allOf:
+        - $ref: '#/components/schemas/InventoryPage'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/Host' }
+    GameServerPage:
+      allOf:
+        - $ref: '#/components/schemas/InventoryPage'
+        - type: object
+          required: [items]
+          properties:
+            items:
+              type: array
+              items: { $ref: '#/components/schemas/GameServerSummary' }
+    AgentStatus:
+      type: string
+      enum: [PENDING, ONLINE, OFFLINE, REVOKED]
+    ConfigStatus:
+      type: [string, 'null']
+      enum: [APPLIED, FAILED, null]
+    AgentDetails:
+      type: object
+      required: [id, status, agentVersion, registeredAt, lastSeenAt, appliedConfigVersion, configStatus]
+      properties:
+        id: { type: string, format: uuid }
+        status: { $ref: '#/components/schemas/AgentStatus' }
+        agentVersion: { type: [string, 'null'], maxLength: 64 }
+        registeredAt: { type: [string, 'null'], format: date-time }
+        lastSeenAt: { type: [string, 'null'], format: date-time }
+        appliedConfigVersion: { type: [integer, 'null'], minimum: 1 }
+        configStatus: { $ref: '#/components/schemas/ConfigStatus' }
+    OpaqueToken:
+      type: string
+      minLength: 43
+      maxLength: 43
+      pattern: '^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$'
+    EnrollmentIssued:
+      type: object
+      required: [enrollmentToken, expiresAt]
+      properties:
+        enrollmentToken: { $ref: '#/components/schemas/OpaqueToken' }
+        expiresAt: { type: string, format: date-time }
+    EnrollRequest:
+      type: object
+      additionalProperties: false
+      required: [enrollmentToken, machineId, agentVersion]
+      properties:
+        enrollmentToken: { $ref: '#/components/schemas/OpaqueToken' }
+        machineId: { type: string, pattern: '^[0-9a-f]{64}$' }
+        agentVersion: { type: string, minLength: 1, maxLength: 64 }
+        hostname: { type: [string, 'null'], minLength: 1, maxLength: 255 }
+        os: { type: [string, 'null'], minLength: 1, maxLength: 128 }
+    EnrollmentResult:
+      type: object
+      required: [agentId, agentToken, config]
+      properties:
+        agentId: { type: string, format: uuid }
+        agentToken: { $ref: '#/components/schemas/OpaqueToken' }
+        config: { $ref: '#/components/schemas/AgentConfig' }
+    ControlRequest:
+      type: object
+      additionalProperties: false
+      required: [agentVersion]
+      properties:
+        agentVersion: { type: string, minLength: 1, maxLength: 64 }
+        appliedConfigVersion: { type: [integer, 'null'], minimum: 1 }
+        configStatus: { $ref: '#/components/schemas/ConfigStatus' }
+      description: APPLIED требует применённой версии. FAILED может передать предыдущую применённую версию либо null.
+    ControlResult:
+      type: object
+      required: [desiredConfigVersion, monitoringEnabled]
+      properties:
+        desiredConfigVersion: { type: integer, minimum: 1 }
+        monitoringEnabled: { type: boolean }
+    ConfigUpdate:
+      type: object
+      additionalProperties: false
+      required: [expectedVersion, intervalSeconds, monitoringEnabled, runtimeType, runtimeConfig]
+      properties:
+        expectedVersion: { type: integer, minimum: 1 }
+        intervalSeconds: { type: integer, minimum: 5, maximum: 60 }
+        monitoringEnabled: { type: boolean }
+        runtimeType: { $ref: '#/components/schemas/RuntimeType' }
+        runtimeConfig:
+          type: object
+        gameConfig:
+          anyOf:
+            - $ref: '#/components/schemas/MinecraftConfig'
+            - type: 'null'
+      description: Несовпадение expectedVersion возвращает CONFIG_VERSION_CONFLICT до валидации остальных полей. Игровая конфигурация обязательна для Minecraft и отсутствует для Generic.
+      if:
+        properties:
+          runtimeType: { const: DOCKER }
+      then:
+        properties:
+          runtimeConfig:
+            $ref: '#/components/schemas/InitialMonitoringConfig/then/properties/runtimeConfig'
+      else:
+        properties:
+          runtimeConfig:
+            $ref: '#/components/schemas/InitialMonitoringConfig/else/properties/runtimeConfig'
+    AgentConfig:
+      type: object
+      required: [gameType, version, intervalSeconds, monitoringEnabled, runtimeType, runtimeConfig, gameConfig, updatedAt]
+      properties:
+        gameType: { $ref: '#/components/schemas/GameType' }
+        version: { type: integer, minimum: 1 }
+        intervalSeconds: { type: integer, minimum: 5, maximum: 60 }
+        monitoringEnabled: { type: boolean }
+        runtimeType: { $ref: '#/components/schemas/RuntimeType' }
+        runtimeConfig:
+          oneOf:
+            - $ref: '#/components/schemas/DockerRuntime'
+            - $ref: '#/components/schemas/SystemdRuntime'
+        gameConfig:
+          anyOf:
+            - $ref: '#/components/schemas/MinecraftConfig'
+            - type: 'null'
+        updatedAt: { type: string, format: date-time }
   responses:
+    EnrollmentUnauthorized:
+      description: INVALID_ENROLLMENT_TOKEN. Причина отклонения не раскрывается.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    AgentUnauthorized:
+      description: INVALID_AGENT_TOKEN. Причина отклонения не раскрывается.
+      headers:
+        WWW-Authenticate:
+          schema: { type: string, const: Bearer }
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    AgentConflict:
+      description: AGENT_ALREADY_CONNECTED, MACHINE_ID_MISMATCH, CONFIG_VERSION_CONFLICT, INVALID_APPLIED_VERSION или SELECTOR_ALREADY_EXISTS.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    AgentTooLarge:
+      description: REQUEST_TOO_LARGE. Максимальный размер тела 16384 байта.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    InventoryUnauthorized:
+      $ref: '#/paths/~1api~1v1~1auth~1me/get/responses/401'
+    InventoryNotFound:
+      description: RESOURCE_NOT_FOUND.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
+    InventoryConflict:
+      description: HOST_NOT_EMPTY или SELECTOR_ALREADY_EXISTS.
+      content:
+        application/problem+json:
+          schema: { $ref: '#/components/schemas/Problem' }
     InvalidRequest:
       description: INVALID_REQUEST.
       content:

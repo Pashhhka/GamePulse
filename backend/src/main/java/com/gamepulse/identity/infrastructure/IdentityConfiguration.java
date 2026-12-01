@@ -30,6 +30,7 @@ import org.springframework.security.oauth2.server.resource.web.DefaultBearerToke
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.OrRequestMatcher;
 import org.springframework.web.servlet.HandlerExceptionResolver;
 
 import javax.crypto.SecretKey;
@@ -118,6 +119,17 @@ class IdentityConfiguration {
         var register = paths.matcher(HttpMethod.POST, "/api/v1/auth/register");
         var login = paths.matcher(HttpMethod.POST, "/api/v1/auth/login");
         var me = paths.matcher(HttpMethod.GET, "/api/v1/auth/me");
+        var inventory = new OrRequestMatcher(paths.matcher("/api/v1/hosts"),
+                paths.matcher("/api/v1/hosts/{hostId}"), paths.matcher("/api/v1/hosts/{hostId}/game-servers"),
+                paths.matcher("/api/v1/game-servers/{serverId}"));
+        var agentUser = new OrRequestMatcher(paths.matcher("/api/v1/game-servers/{serverId}/agent"),
+                paths.matcher("/api/v1/game-servers/{serverId}/agent/enrollment-token"),
+                paths.matcher("/api/v1/game-servers/{serverId}/agent/revoke"),
+                paths.matcher("/api/v1/game-servers/{serverId}/config"));
+        var protectedRoutes = new OrRequestMatcher(me, inventory, agentUser);
+        var agentProtocol = new OrRequestMatcher(paths.matcher(HttpMethod.POST, "/api/v1/agent/enroll"),
+                paths.matcher(HttpMethod.POST, "/api/v1/agent/control"),
+                paths.matcher(HttpMethod.GET, "/api/v1/agent/config"));
         AuthenticationEntryPoint unauthorized = (request, response, failure) ->
                 problems.resolveException(request, response, null, ApiProblem.UNAUTHORIZED.failure());
         DefaultBearerTokenResolver bearer = new DefaultBearerTokenResolver();
@@ -128,20 +140,20 @@ class IdentityConfiguration {
                 .requestCache(AbstractHttpConfigurer::disable)
                 .authorizeHttpRequests(rules -> {
                     rules.dispatcherTypeMatchers(DispatcherType.ERROR).permitAll()
-                            .requestMatchers(register, login, paths.matcher(HttpMethod.GET, "/actuator/health"))
+                            .requestMatchers(register, login, agentProtocol, paths.matcher(HttpMethod.GET, "/actuator/health"))
                             .permitAll();
                     if (environment.acceptsProfiles(Profiles.of("local"))) {
                         rules.requestMatchers("/swagger-ui.html", "/swagger-ui/**", "/openapi.yaml",
                                 "/v3/api-docs", "/v3/api-docs/swagger-config").permitAll();
                     }
-                    rules.requestMatchers(me).authenticated().anyRequest().denyAll();
+                    rules.requestMatchers(protectedRoutes).authenticated().anyRequest().denyAll();
                 })
                 .exceptionHandling(errors -> errors.authenticationEntryPoint(unauthorized)
                         .accessDeniedHandler((request, response, failure) ->
                                 problems.resolveException(request, response, null, ApiProblem.FORBIDDEN.failure())))
                 .oauth2ResourceServer(resource -> resource
                         .authenticationEntryPoint(unauthorized)
-                        .bearerTokenResolver(request -> me.matches(request) ? bearer.resolve(request) : null)
+                        .bearerTokenResolver(request -> protectedRoutes.matches(request) ? bearer.resolve(request) : null)
                         .jwt(jwt -> jwt.decoder(decoder)))
                 .addFilterBefore(new AuthRequestFilter(register, login, me, problems), BearerTokenAuthenticationFilter.class)
                 .build();
