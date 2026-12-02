@@ -1,6 +1,9 @@
 package com.gamepulse;
 
 import com.gamepulse.identity.application.IdentityService.Tokens;
+import com.gamepulse.monitoring.domain.Metrics.Scope;
+import com.gamepulse.monitoring.domain.Metrics.Type;
+import com.gamepulse.monitoring.infrastructure.JdbcMetrics;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -78,6 +81,7 @@ class AgentLifecycleIT {
 
     @LocalServerPort private int port;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private JdbcMetrics metrics;
     @Autowired private Tokens tokens;
     @Autowired private MutableClock clock;
     private String owner;
@@ -110,8 +114,28 @@ class AgentLifecycleIT {
     }
 
     @Test
+    void migratesMonitoringAndPreservesFirstSampleUntilRetentionCutoff() throws Exception {
+        String schema = "gp005_upgrade";
+        Flyway.configure().dataSource(jdbc.getDataSource()).schemas(schema).target("4").load().migrate();
+        var migrated = Flyway.configure().dataSource(jdbc.getDataSource()).schemas(schema).load().migrate();
+        assertEquals(1, migrated.migrationsExecuted);
+
+        UUID hostId = UUID.fromString(host().substring("/hosts/".length()));
+        Instant now = clock.instant();
+        Instant cutoff = now.minus(Duration.ofDays(7));
+        Instant expired = cutoff.minusSeconds(1);
+        assertTrue(metrics.append(Scope.HOST, hostId, Map.of(Type.CPU_USAGE, 10.0), null, expired, now, 1));
+        assertTrue(metrics.append(Scope.HOST, hostId, Map.of(Type.CPU_USAGE, 20.0), null, cutoff, now, 1));
+        assertFalse(metrics.append(Scope.HOST, hostId, Map.of(Type.CPU_USAGE, 90.0), null, cutoff, now, 1));
+        assertEquals(1, metrics.deleteExpired(cutoff, 1));
+        assertEquals(20.0, metrics.history(Scope.HOST, hostId, Type.CPU_USAGE, expired, now).getFirst().value());
+        assertThrows(org.springframework.dao.DataIntegrityViolationException.class, () ->
+                jdbc.update("insert into metric_series (metric_type) values ('CPU_USAGE')"));
+    }
+
+    @Test
     void enrollHeartbeatRevokeAndReconnectSameRecord() throws Exception {
-        assertEquals(4, jdbc.queryForObject("select count(*) from flyway_schema_history where success", Integer.class));
+        assertEquals(5, jdbc.queryForObject("select count(*) from flyway_schema_history where success", Integer.class));
         String server = server(host(), "mc-one");
         var pending = result(call("GET", server + "/agent", owner, null), 200);
         assertEquals("PENDING", pending.path("status").asString());
