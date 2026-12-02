@@ -119,10 +119,6 @@ public class JdbcMetrics {
                         rs.getInt("config_version"), RuntimeStatus.valueOf(rs.getString("status"))) : null, serverId);
     }
 
-    public void clearObservation(UUID serverId) {
-        jdbc.update("DELETE FROM runtime_observation WHERE game_server_id = ?", serverId);
-    }
-
     public Map<Type, Point> current(Scope scope, UUID owner, UUID source, int configVersion,
                                     Instant recordedSince, Instant receivedSince) {
         return jdbc.query("""

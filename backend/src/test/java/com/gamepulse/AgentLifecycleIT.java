@@ -409,6 +409,50 @@ class AgentLifecycleIT {
                 clock.instant().minusSeconds(30), clock.instant().plusSeconds(1)).isEmpty());
     }
 
+    @Test
+    void returnsOwnedCurrentAndBoundedHistoryWithActiveSource() throws Exception {
+        String host = host();
+        String a = server(host, "current-one");
+        String b = server(host, "current-two");
+        var first = result(enroll(issue(a), MACHINE), 200);
+        var second = result(enroll(issue(b), MACHINE), 200);
+        String aToken = first.path("agentToken").asString();
+        String bToken = second.path("agentToken").asString();
+        String current = host + "/metrics/current";
+        assertTrue(result(call("GET", current, owner, null), 200).path("activeSourceAgentId").isNull());
+        assertEquals(401, call("GET", current, aToken, null).statusCode());
+        problem(call("GET", current, outsider, null), 404, "RESOURCE_NOT_FOUND");
+        Instant initial = clock.instant();
+        result(sendMetrics(aToken, packet(1, initial, 0.0)), 200);
+        var initialView = result(call("GET", current, owner, null), 200);
+        assertEquals(first.path("agentId").asString(), initialView.path("activeSourceAgentId").asString());
+        assertEquals(0.0, initialView.path("metrics").get(0).path("value").asDouble());
+        assertTrue(initialView.path("metrics").get(1).path("value").isNull());
+
+        clock.advance(5);
+        var stop = new java.util.HashMap<>(packet(1, clock.instant(), 9.0));
+        stop.put("runtimeStatus", "STOPPED");
+        stop.remove("runtimeMetrics");
+        result(sendMetrics(aToken, stop), 200);
+        var stopped = result(call("GET", a + "/metrics/current", owner, null), 200);
+        assertEquals("STOPPED", stopped.path("runtimeStatus").asString());
+        assertTrue(stopped.path("metrics").get(1).path("value").isNull());
+        var path = host + "/metrics/history?metricType=CPU_USAGE&from=" + initial + "&to=" + clock.instant();
+        assertEquals(1, result(call("GET", path, owner, null), 200).path("points").size());
+        problem(call("GET", path, outsider, null), 404, "RESOURCE_NOT_FOUND");
+        problem(call("GET", host + "/metrics/history?metricType=CPU_USAGE&from="
+                + initial.minus(Duration.ofDays(7)) + "&to=" + clock.instant(), owner, null), 400, "INVALID_REQUEST");
+        problem(call("GET", b + "/metrics/history?metricType=DISK_USED_BYTES&from="
+                + initial + "&to=" + clock.instant(), owner, null), 400, "INVALID_REQUEST");
+
+        result(call("PUT", a + "/config", owner, update(1, "current-one", false)), 200);
+        assertTrue(result(call("GET", current, owner, null), 200).path("activeSourceAgentId").isNull());
+        result(sendMetrics(bToken, packet(1, clock.instant().plusSeconds(1), 21.0)), 200);
+        assertEquals(second.path("agentId").asString(),
+                result(call("GET", current, owner, null), 200).path("activeSourceAgentId").asString());
+        assertEquals("RUNNING", result(call("GET", b + "/metrics/current", owner, null), 200).path("runtimeStatus").asString());
+    }
+
     private static UUID id(String path) {
         return UUID.fromString(path.substring(path.lastIndexOf('/') + 1));
     }

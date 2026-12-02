@@ -659,7 +659,7 @@ components:
       required: [runtimeStatus, gameInterfaceStatus, metrics]
       properties:
         runtimeStatus: { $ref: '#/components/schemas/RuntimeStatus' }
-        gameInterfaceStatus: { type: string, const: NOT_APPLICABLE }
+        gameInterfaceStatus: { type: string, enum: [NOT_APPLICABLE, UNKNOWN] }
         metrics:
           type: array
           items: { $ref: '#/components/schemas/CurrentMetric' }
