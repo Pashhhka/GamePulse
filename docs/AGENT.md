@@ -9,7 +9,7 @@ APPROVED — пять решений последнего этапа: прост
 | Configuration Manager | Получение версии, проверка и атомарное применение конфигурации |
 | Monitoring Core | Планирование сбора, унификация данных, формирование пакета |
 | Host Collector | Linux, gopsutil, системные метрики и производный machineId |
-| Runtime Collector | Docker SDK или go-systemd/cgroups, состояние и потребление ресурсов экземпляра |
+| Runtime Collector | Docker Engine API через Unix-сокет; systemd/cgroups по плану GP-006, состояние и потребление ресурсов экземпляра |
 | Game Adapter | Minecraft SLP/RCON либо Generic; специализированные показатели |
 
 RuntimeCollector и GameAdapter — интерфейсы, реализации выбираются по конфигурации (Strategy). Ядро не зависит от конкретного способа получения метрик. Не использовать Gin, собственный HTTP listener или локальную СУБД. Не запускать произвольные команды от Backend.
@@ -32,8 +32,11 @@ RuntimeCollector и GameAdapter — интерфейсы, реализации �
 Производный machineId формируется как lowercase hex HMAC-SHA256. Ключ — 16 байт из 32 шестнадцатеричных символов `/etc/machine-id` после удаления внешних пробелов. Сообщение — байты UTF‑8 постоянной `GamePulse:linux-machine-id:v1`. Пустой, нулевой или некорректный исходный идентификатор приводит к ошибке. Контрольный вектор `00112233445566778899aabbccddeeff` даёт `de1bb75dcb7fa6a5eea3a80878c328974c986afbb74af8213a1f6afdb411c3a2`.
 - CPU Host и Runtime: 0–100% общей вычислительной мощности (логические CPU хоста), привести данные Docker и systemd к общей семантике. Для runtime учитывать CPU time delta и прошедшее время; точная формула и cgroups — проверка при реализации. Память/диск — байты; игроки — целое количество; TPS — такты/с; timestamp UTC. Не смешивать проценты ядра и всего хоста.
 - Linux: Host CPU/RAM/disk used/total. Диск — корневая файловая система /, не сумма всех устройств. Docker: container name; systemd: unit name, учет ресурсов всей службы (не только MainPID), доступность учета CPU/RAM зависит от cgroups и настроек.
-- Minecraft: SLP — online/max players и доступность; RCON — TPS при наличии поддерживаемой команды (ориентир Paper). RCON optional для базового адаптера; только заранее заданная операция чтения показателей. Выбор версии сервера/Go библиотеки и разбор TPS — OPEN. Generic — только инфраструктура; Game Interface NOT_APPLICABLE.
+- Minecraft: SLP — online/max players и доступность; RCON — TPS при наличии поддерживаемой команды (ориентир Paper). RCON optional для базового адаптера; только заранее заданная операция чтения показателей. Один игровой адаптер работает поверх Docker и systemd независимо от runtime-сборщика. Отказ RCON/TPS сохраняет корректные показатели игроков из SLP. Версию Paper, контракт, частичные отказы и сценарии согласовать перед GP-007. Generic — только инфраструктура; Game Interface NOT_APPLICABLE.
 - Не подменять недоступные данные нулями, не считать сбой коллектора остановкой процесса. Передавать отдельные состояния runtime и game interface, сведения об ошибках и применении конфигурации.
 
 ## PROPOSED: пакеты
-agent/cmd/agent/main.go; internal/{config,client,enrollment,monitoring,collector/{host,docker,systemd},adapter/{minecraft,generic},model}; go.mod/go.sum. Конкретные сигнатуры уточняются при реализации. Стандартные Go testing/httptest. Linux systemd unit для запуска агента; полномочия Docker socket и D-Bus отдельно проверить. Нельзя выдавать root-доступ как безопасный read-only.
+agent/cmd/agent/main.go; internal/{config,client,enrollment,monitoring,collector/{host,docker,systemd},adapter/{minecraft,generic},model}; go.mod/go.sum. Конкретные сигнатуры уточняются при реализации. Стандартные Go testing/httptest. Агент запускается вручную через существующий CLI. Полномочия Docker socket и D-Bus проверяются для соответствующих сборщиков. Нельзя выдавать root-доступ как безопасный read-only.
+
+
+В GP-007 сборка получит идентификатор версии или Git-ревизии через Go ldflags. Идентификатор должен соответствовать фактически собранной ревизии. Для v1.0 сохраняется существующая ручная сборка.

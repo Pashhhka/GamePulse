@@ -5,7 +5,7 @@ APPROVED
 
 Связи компонентов
 
-Для локального сквозного теста GP-004 используется исходящий HTTP к литеральному loopback с явным разрешением при enrollment. Для рабочего подключения агент проверяет сертификат HTTPS. Тестовое окружение не входит в зависимости бинарника.
+Для локального запуска и сквозных проверок используется исходящий HTTP к литеральному loopback с явным разрешением при enrollment. Для рабочего подключения агент проверяет сертификат HTTPS. Тестовое окружение не входит в зависимости бинарника.
 ```
 User / Swagger UI --> Backend REST API
 Agent (Go) ------HTTPS POST metrics / periodic control----> Backend
@@ -14,6 +14,9 @@ Backend --> PostgreSQL (shared DataSource)
 Agent --> Linux / Docker Engine / systemd / Minecraft local interface
 ```
 
-Стек Backend: Spring MVC, Security, Bean Validation, Jackson; Spring Data JPA/Hibernate; Spring JDBC/JdbcTemplate; HikariCP; PostgreSQL JDBC; Flyway; SLF4J/Logback. Go: net/http, encoding/json, context, time, log/slog, Go Modules, gopsutil, Docker Engine SDK, go-systemd; Minecraft SLP/RCON. API: OpenAPI, springdoc-openapi, Swagger UI; JWT пользователей, opaque tokens агентов. Тесты: JUnit, Mockito, Spring Boot Test, MockMvc, Testcontainers, Go testing/httptest, JMeter. Docker Compose для Backend + PostgreSQL, systemd для агента; Git/GitHub. Версии зависимостей OPEN (проверить совместимость при инициализации); Nginx для публичного TLS — возможный вариант, не обязательная новая зависимость.
+Стек Backend: Spring MVC, Security, Bean Validation, Jackson; Spring Data JPA/Hibernate; Spring JDBC/JdbcTemplate; HikariCP; PostgreSQL JDBC; Flyway; SLF4J/Logback. Go: net/http, encoding/json, context, time, log/slog, Go Modules, gopsutil, Docker Engine API через Unix-сокет. Механизм systemd и библиотеки Minecraft SLP/RCON уточняются в GP-006 и GP-007. API: OpenAPI, springdoc-openapi, Swagger UI; JWT пользователей, opaque tokens агентов. Тесты: JUnit, Mockito, Spring Boot Test, MockMvc, Testcontainers, Go testing/httptest, JMeter. Docker Compose для Backend и PostgreSQL, отдельные процессы агента, Git/GitHub.
 
 Согласованные маршруты в docs/api/CONTRACTS.md; docs/api/openapi.yaml создается поэтапно перед реализацией соответствующих endpoints. Пример взаимодействия: enrollment → индивидуальный токен → config → сбор/передача → периодический control → применение новой версии. Состояние соединения не зависит от успешности сбора.
+
+
+Функциональные модули v1.0 — Identity, Inventory, Agent Management и Monitoring. `bootstrap` координирует прикладные сценарии и транзакции. См. [BACKEND.md](BACKEND.md).
