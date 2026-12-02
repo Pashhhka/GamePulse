@@ -113,7 +113,7 @@ public final class Inventory {
     }
 
     public void deleteServer(UUID owner, UUID id) {
-        requireServer(owner, id, true);
+        lockForAgent(owner, id);
         store.deleteServer(id);
     }
 

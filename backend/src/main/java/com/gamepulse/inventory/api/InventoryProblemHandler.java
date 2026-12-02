@@ -16,7 +16,7 @@ import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 @Order(Ordered.HIGHEST_PRECEDENCE)
-@RestControllerAdvice(assignableTypes = {InventoryController.class, AgentController.class})
+@RestControllerAdvice(assignableTypes = {InventoryController.class, AgentController.class, MonitoringController.class})
 class InventoryProblemHandler {
     @ExceptionHandler(InventoryFailure.class)
     ResponseEntity<ProblemDetail> inventory(InventoryFailure failure) {

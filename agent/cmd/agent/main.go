@@ -12,8 +12,10 @@ import (
 	"syscall"
 
 	"github.com/Pashhhka/GamePulse/agent/internal/client"
+	"github.com/Pashhhka/GamePulse/agent/internal/config"
 	"github.com/Pashhhka/GamePulse/agent/internal/control"
 	"github.com/Pashhhka/GamePulse/agent/internal/enrollment"
+	"github.com/Pashhhka/GamePulse/agent/internal/monitoring"
 	"github.com/Pashhhka/GamePulse/agent/internal/state"
 )
 
@@ -140,5 +142,17 @@ func runAgent(ctx context.Context, directory *state.Directory, log *slog.Logger)
 	if err != nil {
 		return err
 	}
-	return control.Run(ctx, backend, directory, s, version, log)
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	live := config.NewLive(ctx)
+	result := make(chan error, 2)
+	go func() { result <- control.Run(ctx, backend, directory, s, version, log, live) }()
+	go func() { result <- monitoring.Run(ctx, live, backend, s.Token, log) }()
+	first := <-result
+	cancel()
+	second := <-result
+	if first != nil {
+		return first
+	}
+	return second
 }

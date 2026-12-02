@@ -1,0 +1,25 @@
+name: gamepulse-monitoring
+
+x-generic-workload: &generic-workload
+  image: busybox:1.37.0
+  cpus: 0.25
+  mem_limit: 48m
+  tmpfs:
+    - /work:size=16m
+  command:
+    - sh
+    - -ec
+    - |
+      dd if=/dev/zero of=/work/fixture bs=1M count=6 2>/dev/null
+      while true; do
+        dd if=/dev/zero of=/dev/null bs=64K count=512 2>/dev/null
+        sleep 0.2
+      done
+
+services:
+  generic-a:
+    <<: *generic-workload
+    container_name: gamepulse-generic-a
+  generic-b:
+    <<: *generic-workload
+    container_name: gamepulse-generic-b

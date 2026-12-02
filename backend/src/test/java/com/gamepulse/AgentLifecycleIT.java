@@ -1,6 +1,9 @@
 package com.gamepulse;
 
 import com.gamepulse.identity.application.IdentityService.Tokens;
+import com.gamepulse.monitoring.domain.Metrics.Scope;
+import com.gamepulse.monitoring.domain.Metrics.Type;
+import com.gamepulse.monitoring.infrastructure.JdbcMetrics;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -78,6 +81,7 @@ class AgentLifecycleIT {
 
     @LocalServerPort private int port;
     @Autowired private JdbcTemplate jdbc;
+    @Autowired private JdbcMetrics metrics;
     @Autowired private Tokens tokens;
     @Autowired private MutableClock clock;
     private String owner;
@@ -110,8 +114,28 @@ class AgentLifecycleIT {
     }
 
     @Test
+    void migratesMonitoringAndPreservesFirstSampleUntilRetentionCutoff() throws Exception {
+        String schema = "gp005_upgrade";
+        Flyway.configure().dataSource(jdbc.getDataSource()).schemas(schema).target("4").load().migrate();
+        var migrated = Flyway.configure().dataSource(jdbc.getDataSource()).schemas(schema).load().migrate();
+        assertEquals(1, migrated.migrationsExecuted);
+
+        UUID hostId = UUID.fromString(host().substring("/hosts/".length()));
+        Instant now = clock.instant();
+        Instant cutoff = now.minus(Duration.ofDays(7));
+        Instant expired = cutoff.minusSeconds(1);
+        assertTrue(metrics.append(Scope.HOST, hostId, Map.of(Type.CPU_USAGE, 10.0), null, expired, now, 1));
+        assertTrue(metrics.append(Scope.HOST, hostId, Map.of(Type.CPU_USAGE, 20.0), null, cutoff, now, 1));
+        assertFalse(metrics.append(Scope.HOST, hostId, Map.of(Type.CPU_USAGE, 90.0), null, cutoff, now, 1));
+        assertEquals(1, metrics.deleteExpired(cutoff, 1));
+        assertEquals(20.0, metrics.history(Scope.HOST, hostId, Type.CPU_USAGE, expired, now).getFirst().value());
+        assertThrows(org.springframework.dao.DataIntegrityViolationException.class, () ->
+                jdbc.update("insert into metric_series (metric_type) values ('CPU_USAGE')"));
+    }
+
+    @Test
     void enrollHeartbeatRevokeAndReconnectSameRecord() throws Exception {
-        assertEquals(4, jdbc.queryForObject("select count(*) from flyway_schema_history where success", Integer.class));
+        assertEquals(5, jdbc.queryForObject("select count(*) from flyway_schema_history where success", Integer.class));
         String server = server(host(), "mc-one");
         var pending = result(call("GET", server + "/agent", owner, null), 200);
         assertEquals("PENDING", pending.path("status").asString());
@@ -263,6 +287,184 @@ class AgentLifecycleIT {
             problem(enroll("bad", MACHINE), 401, "INVALID_ENROLLMENT_TOKEN");
         }
         problem(enroll("bad", MACHINE), 429, "RATE_LIMIT_EXCEEDED");
+    }
+
+    @Test
+    void authenticatesAndValidatesMetricsWithoutUpdatingHeartbeat() throws Exception {
+        String host = host();
+        String server = server(host, "generic-one");
+        String token = result(enroll(issue(server), MACHINE), 200).path("agentToken").asString();
+        var seen = result(call("GET", server + "/agent", owner, null), 200).path("lastSeenAt").asString();
+        clock.advance(5);
+        var payload = packet(1, clock.instant(), 12.0);
+        problem(sendMetrics(owner, payload), 401, "INVALID_AGENT_TOKEN");
+        problem(sendMetrics(token, packet(1, clock.instant().minusSeconds(121), 12.0)), 400, "INVALID_REQUEST");
+        problem(sendMetrics(token, packet(1, clock.instant().plusSeconds(31), 12.0)), 400, "INVALID_REQUEST");
+        problem(sendMetrics(token, packet(1, clock.instant(), 100.1)), 400, "INVALID_REQUEST");
+        problem(sendMetrics(token, packet(2, clock.instant(), 12.0)), 409, "CONFIG_VERSION_MISMATCH");
+        result(sendMetrics(token, payload), 200);
+        result(sendMetrics(token, packet(1, clock.instant(), 48.0)), 200);
+        assertEquals(12.0, metrics.history(Scope.HOST, id(host), Type.CPU_USAGE,
+                clock.instant(), clock.instant().plusSeconds(1)).getFirst().value());
+        assertEquals(seen, result(call("GET", server + "/agent", owner, null), 200).path("lastSeenAt").asString());
+        result(call("PUT", server + "/config", owner, update(1, "generic-one", false)), 200);
+        problem(sendMetrics(token, payload), 409, "MONITORING_PAUSED");
+        assertNull(metrics.source(id(host)).agentId());
+    }
+
+    @Test
+    void electsOneSourceDuringRacesAndKeepsBothRuntimeSeries() throws Exception {
+        String host = host();
+        String a = server(host, "generic-one");
+        String b = server(host, "generic-two");
+        var first = result(enroll(issue(a), MACHINE), 200);
+        var second = result(enroll(issue(b), MACHINE), 200);
+        String aToken = first.path("agentToken").asString();
+        String bToken = second.path("agentToken").asString();
+        Instant initial = clock.instant();
+        assertEquals(List.of(200, 200), statuses(race(
+                () -> sendMetrics(aToken, packet(1, initial, 10.0)),
+                () -> sendMetrics(bToken, packet(1, initial, 20.0)))));
+        var winner = metrics.source(id(host)).agentId();
+        assertEquals(1, metrics.history(Scope.HOST, id(host), Type.CPU_USAGE, initial, initial.plusSeconds(1)).size());
+        for (String path : List.of(a, b)) {
+            assertEquals(1, metrics.history(Scope.RUNTIME, id(path), Type.MEMORY_USED_BYTES,
+                    initial, initial.plusSeconds(1)).size());
+        }
+
+        clock.advance(46);
+        result(control(aToken, 1), 200);
+        result(control(bToken, 1), 200);
+        boolean aWon = winner.toString().equals(first.path("agentId").asString());
+        String backupToken = aWon ? bToken : aToken;
+        String formerToken = aWon ? aToken : bToken;
+        assertEquals(List.of(200, 200), statuses(race(
+                () -> sendMetrics(backupToken, packet(1, clock.instant(), 30.0)),
+                () -> sendMetrics(backupToken, packet(1, clock.instant(), 30.0)))));
+        result(sendMetrics(formerToken, packet(1, clock.instant().plusSeconds(1), 40.0)), 200);
+        assertNotEquals(winner, metrics.source(id(host)).agentId());
+        var history = metrics.history(Scope.HOST, id(host), Type.CPU_USAGE, initial, clock.instant().plusSeconds(2));
+        assertEquals(2, history.size());
+        assertEquals(30.0, history.getLast().value());
+    }
+
+    @Test
+    void rollsBackHostSamplesAndSourceWhenRuntimeWriteFails() throws Exception {
+        String host = host();
+        String server = server(host, "generic-rollback");
+        String token = result(enroll(issue(server), MACHINE), 200).path("agentToken").asString();
+        var packet = new java.util.HashMap<>(packet(1, clock.instant(), 19.0));
+        packet.put("runtimeMetrics", Map.of("memoryUsedBytes", 987654321));
+        jdbc.execute("ALTER TABLE metric_sample ADD CONSTRAINT test_runtime_failure CHECK (value <> 987654321)");
+        try {
+            assertEquals(500, sendMetrics(token, packet).statusCode());
+            assertNull(metrics.source(id(host)));
+            assertTrue(metrics.history(Scope.HOST, id(host), Type.CPU_USAGE,
+                    clock.instant(), clock.instant().plusSeconds(1)).isEmpty());
+        } finally {
+            jdbc.execute("ALTER TABLE metric_sample DROP CONSTRAINT test_runtime_failure");
+        }
+    }
+
+    @Test
+    void serializesIngestionWithPauseSelectorChangeRevokeAndDeletion() throws Exception {
+        String host = host();
+        String server = server(host, "generic-state");
+        String token = result(enroll(issue(server), MACHINE), 200).path("agentToken").asString();
+        var initial = packet(1, clock.instant(), 13.0);
+        var pause = race(() -> sendMetrics(token, initial),
+                () -> call("PUT", server + "/config", owner, update(1, "generic-state", false)));
+        assertTrue(List.of(200, 409).contains(pause.getFirst().statusCode()));
+        assertEquals(200, pause.getLast().statusCode());
+        var source = metrics.source(id(host));
+        assertTrue(source == null || source.agentId() == null);
+
+        result(call("PUT", server + "/config", owner, update(2, "generic-state", true)), 200);
+        clock.advance(5);
+        result(sendMetrics(token, packet(3, clock.instant(), 25.0)), 200);
+        clock.advance(5);
+        var selector = race(() -> sendMetrics(token, packet(3, clock.instant(), 26.0)),
+                () -> call("PUT", server + "/config", owner, update(3, "generic-replaced", true)));
+        assertTrue(List.of(200, 409).contains(selector.getFirst().statusCode()));
+        assertEquals(200, selector.getLast().statusCode());
+        assertNull(metrics.source(id(host)).agentId());
+
+        clock.advance(5);
+        var revoke = race(() -> sendMetrics(token, packet(4, clock.instant(), 27.0)),
+                () -> call("POST", server + "/agent/revoke", owner, null));
+        assertTrue(List.of(200, 401).contains(revoke.getFirst().statusCode()));
+        assertEquals(204, revoke.getLast().statusCode());
+        assertNull(metrics.source(id(host)).agentId());
+
+        String replacement = result(enroll(issue(server), MACHINE), 200).path("agentToken").asString();
+        clock.advance(5);
+        var deletion = race(() -> sendMetrics(replacement, packet(4, clock.instant(), 28.0)),
+                () -> call("DELETE", server, owner, null));
+        assertTrue(List.of(200, 401).contains(deletion.getFirst().statusCode()));
+        assertEquals(204, deletion.getLast().statusCode());
+        assertNull(metrics.source(id(host)).agentId());
+        assertFalse(metrics.history(Scope.HOST, id(host), Type.CPU_USAGE,
+                clock.instant().minusSeconds(30), clock.instant().plusSeconds(1)).isEmpty());
+        assertTrue(metrics.history(Scope.RUNTIME, id(server), Type.MEMORY_USED_BYTES,
+                clock.instant().minusSeconds(30), clock.instant().plusSeconds(1)).isEmpty());
+    }
+
+    @Test
+    void returnsOwnedCurrentAndBoundedHistoryWithActiveSource() throws Exception {
+        String host = host();
+        String a = server(host, "current-one");
+        String b = server(host, "current-two");
+        var first = result(enroll(issue(a), MACHINE), 200);
+        var second = result(enroll(issue(b), MACHINE), 200);
+        String aToken = first.path("agentToken").asString();
+        String bToken = second.path("agentToken").asString();
+        String current = host + "/metrics/current";
+        assertTrue(result(call("GET", current, owner, null), 200).path("activeSourceAgentId").isNull());
+        assertEquals(401, call("GET", current, aToken, null).statusCode());
+        problem(call("GET", current, outsider, null), 404, "RESOURCE_NOT_FOUND");
+        Instant initial = clock.instant();
+        result(sendMetrics(aToken, packet(1, initial, 0.0)), 200);
+        var initialView = result(call("GET", current, owner, null), 200);
+        assertEquals(first.path("agentId").asString(), initialView.path("activeSourceAgentId").asString());
+        assertEquals(0.0, initialView.path("metrics").get(0).path("value").asDouble());
+        assertTrue(initialView.path("metrics").get(1).path("value").isNull());
+
+        clock.advance(5);
+        var stop = new java.util.HashMap<>(packet(1, clock.instant(), 9.0));
+        stop.put("runtimeStatus", "STOPPED");
+        stop.remove("runtimeMetrics");
+        result(sendMetrics(aToken, stop), 200);
+        var stopped = result(call("GET", a + "/metrics/current", owner, null), 200);
+        assertEquals("STOPPED", stopped.path("runtimeStatus").asString());
+        assertTrue(stopped.path("metrics").get(1).path("value").isNull());
+        var path = host + "/metrics/history?metricType=CPU_USAGE&from=" + initial + "&to=" + clock.instant();
+        assertEquals(1, result(call("GET", path, owner, null), 200).path("points").size());
+        problem(call("GET", path, outsider, null), 404, "RESOURCE_NOT_FOUND");
+        problem(call("GET", host + "/metrics/history?metricType=CPU_USAGE&from="
+                + initial.minus(Duration.ofDays(7)) + "&to=" + clock.instant(), owner, null), 400, "INVALID_REQUEST");
+        problem(call("GET", b + "/metrics/history?metricType=DISK_USED_BYTES&from="
+                + initial + "&to=" + clock.instant(), owner, null), 400, "INVALID_REQUEST");
+
+        result(call("PUT", a + "/config", owner, update(1, "current-one", false)), 200);
+        assertTrue(result(call("GET", current, owner, null), 200).path("activeSourceAgentId").isNull());
+        result(sendMetrics(bToken, packet(1, clock.instant().plusSeconds(1), 21.0)), 200);
+        assertEquals(second.path("agentId").asString(),
+                result(call("GET", current, owner, null), 200).path("activeSourceAgentId").asString());
+        assertEquals("RUNNING", result(call("GET", b + "/metrics/current", owner, null), 200).path("runtimeStatus").asString());
+    }
+
+    private static UUID id(String path) {
+        return UUID.fromString(path.substring(path.lastIndexOf('/') + 1));
+    }
+
+    private static Map<String, Object> packet(int version, Instant at, double cpu) {
+        return Map.of("configVersion", version, "collectedAt", at.toString(), "runtimeStatus", "RUNNING",
+                "gameInterfaceStatus", "NOT_APPLICABLE", "hostMetrics", Map.of("cpuUsage", cpu),
+                "runtimeMetrics", Map.of("memoryUsedBytes", 1024));
+    }
+
+    private HttpResponse<String> sendMetrics(String token, Object payload) throws Exception {
+        return call("POST", AGENT_API + "/metrics", token, payload);
     }
 
     private Map<String, Object> update(int version, String name, boolean enabled) {

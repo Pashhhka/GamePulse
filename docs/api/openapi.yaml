@@ -461,6 +461,112 @@ paths:
         '400': { $ref: '#/components/responses/InvalidRequest' }
         '401': { $ref: '#/components/responses/AgentUnauthorized' }
         '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/hosts/{hostId}/metrics/current:
+    get:
+      operationId: currentHostMetrics
+      security:
+        - UserJwt: []
+      parameters:
+        - { name: hostId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Последние доступные значения.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/HostMetricCurrent' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/InventoryNotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/hosts/{hostId}/metrics/history:
+    get:
+      operationId: historyHostMetrics
+      security:
+        - UserJwt: []
+      parameters:
+        - { name: hostId, in: path, required: true, schema: { type: string, format: uuid } }
+        - name: metricType
+          in: query
+          required: true
+          schema: { $ref: '#/components/schemas/HostMetricType' }
+        - { name: from, in: query, required: true, schema: { type: string, format: date-time } }
+        - { name: to, in: query, required: true, schema: { type: string, format: date-time } }
+      responses:
+        '200':
+          description: Точки одного ряда в порядке времени, за [from,to). До семи суток и 121000 точек.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MetricHistory' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/InventoryNotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/game-servers/{serverId}/metrics/current:
+    get:
+      operationId: currentServerMetrics
+      security:
+        - UserJwt: []
+      parameters:
+        - { name: serverId, in: path, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '200':
+          description: Последние доступные значения.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/RuntimeMetricCurrent' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/InventoryNotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/game-servers/{serverId}/metrics/history:
+    get:
+      operationId: historyServerMetrics
+      security:
+        - UserJwt: []
+      parameters:
+        - { name: serverId, in: path, required: true, schema: { type: string, format: uuid } }
+        - name: metricType
+          in: query
+          required: true
+          schema: { $ref: '#/components/schemas/RuntimeMetricType' }
+        - { name: from, in: query, required: true, schema: { type: string, format: date-time } }
+        - { name: to, in: query, required: true, schema: { type: string, format: date-time } }
+      responses:
+        '200':
+          description: Точки одного ряда в порядке времени, за [from,to). До семи суток и 121000 точек.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MetricHistory' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '404': { $ref: '#/components/responses/InventoryNotFound' }
+        '500': { $ref: '#/components/responses/InternalError' }
+  /api/v1/agent/metrics:
+    post:
+      operationId: ingestMetrics
+      security:
+        - AgentToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/MetricsPackage' }
+      responses:
+        '200':
+          description: Пакет обработан и транзакция завершена.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/MetricsAccepted' }
+        '400': { $ref: '#/components/responses/InvalidRequest' }
+        '401': { $ref: '#/components/responses/AgentUnauthorized' }
+        '409':
+          description: CONFIG_VERSION_MISMATCH или MONITORING_PAUSED.
+          content:
+            application/problem+json:
+              schema: { $ref: '#/components/schemas/Problem' }
+        '413': { $ref: '#/components/responses/AgentTooLarge' }
+        '415': { $ref: '#/components/responses/UnsupportedMediaType' }
+        '500': { $ref: '#/components/responses/InternalError' }
 components:
   securitySchemes:
     UserJwt:
@@ -472,6 +578,100 @@ components:
       scheme: bearer
       bearerFormat: opaque
   schemas:
+    HostMetricType:
+      type: string
+      enum: [CPU_USAGE, MEMORY_USED_BYTES, MEMORY_TOTAL_BYTES, DISK_USED_BYTES, DISK_TOTAL_BYTES]
+    RuntimeMetricType:
+      type: string
+      enum: [CPU_USAGE, MEMORY_USED_BYTES]
+    MetricCpu:
+      type: number
+      minimum: 0
+      maximum: 100
+    MetricBytes:
+      type: integer
+      minimum: 0
+      maximum: 9007199254740992
+    RuntimeStatus:
+      type: string
+      enum: [RUNNING, STOPPED, UNKNOWN]
+    MetricsPackage:
+      type: object
+      additionalProperties: false
+      required: [configVersion, collectedAt, runtimeStatus, gameInterfaceStatus]
+      properties:
+        configVersion: { type: integer, minimum: 1, maximum: 2147483647 }
+        collectedAt:
+          type: string
+          format: date-time
+          description: UTC, от минус 120 до плюс 30 секунд относительно Backend. Точность до микросекунд.
+        hostMetrics:
+          type: object
+          additionalProperties: false
+          properties:
+            cpuUsage: { $ref: '#/components/schemas/MetricCpu' }
+            memoryUsedBytes: { $ref: '#/components/schemas/MetricBytes' }
+            memoryTotalBytes: { $ref: '#/components/schemas/MetricBytes' }
+            diskUsedBytes: { $ref: '#/components/schemas/MetricBytes' }
+            diskTotalBytes: { $ref: '#/components/schemas/MetricBytes' }
+        runtimeMetrics:
+          type: object
+          additionalProperties: false
+          properties:
+            cpuUsage: { $ref: '#/components/schemas/MetricCpu' }
+            memoryUsedBytes: { $ref: '#/components/schemas/MetricBytes' }
+        gameMetrics: { type: object, maxProperties: 0 }
+        runtimeStatus: { $ref: '#/components/schemas/RuntimeStatus' }
+        gameInterfaceStatus: { type: string, const: NOT_APPLICABLE }
+    MetricsAccepted:
+      type: object
+      required: [accepted, desiredConfigVersion, monitoringEnabled]
+      properties:
+        accepted: { type: boolean, const: true }
+        desiredConfigVersion: { type: integer, minimum: 1 }
+        monitoringEnabled: { type: boolean, const: true }
+    MetricPoint:
+      type: object
+      required: [recordedAt, value]
+      properties:
+        recordedAt: { type: string, format: date-time }
+        value: { type: number }
+    CurrentMetric:
+      type: object
+      required: [metricType, value, recordedAt]
+      properties:
+        metricType: { $ref: '#/components/schemas/HostMetricType' }
+        value: { type: [number, 'null'] }
+        recordedAt: { type: [string, 'null'], format: date-time }
+    HostMetricCurrent:
+      type: object
+      required: [activeSourceAgentId, metrics]
+      properties:
+        activeSourceAgentId:
+          type: [string, 'null']
+          format: uuid
+          description: Идентификатор пригодного источника метрик хоста, иначе null.
+        metrics:
+          type: array
+          items: { $ref: '#/components/schemas/CurrentMetric' }
+    RuntimeMetricCurrent:
+      type: object
+      required: [runtimeStatus, gameInterfaceStatus, metrics]
+      properties:
+        runtimeStatus: { $ref: '#/components/schemas/RuntimeStatus' }
+        gameInterfaceStatus: { type: string, enum: [NOT_APPLICABLE, UNKNOWN] }
+        metrics:
+          type: array
+          items: { $ref: '#/components/schemas/CurrentMetric' }
+    MetricHistory:
+      type: object
+      required: [metricType, points]
+      properties:
+        metricType: { $ref: '#/components/schemas/HostMetricType' }
+        points:
+          type: array
+          maxItems: 121000
+          items: { $ref: '#/components/schemas/MetricPoint' }
     Email:
       type: string
       format: email
