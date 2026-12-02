@@ -11,38 +11,48 @@ import (
 	"github.com/Pashhhka/GamePulse/agent/internal/client"
 	"github.com/Pashhhka/GamePulse/agent/internal/collector/docker"
 	"github.com/Pashhhka/GamePulse/agent/internal/collector/host"
+	"github.com/Pashhhka/GamePulse/agent/internal/collector/systemd"
 	"github.com/Pashhhka/GamePulse/agent/internal/config"
 	"github.com/Pashhhka/GamePulse/agent/internal/metrics"
 )
 
 type collectFunc func(context.Context, string, *metrics.Packet)
 type sendFunc func(context.Context, metrics.Packet) error
+type runtimeCollector interface {
+	Collect(context.Context, string) (metrics.Runtime, metrics.RuntimeStatus, error)
+}
 
 func Run(ctx context.Context, live *config.Live, backend *client.Client, token string, log *slog.Logger) error {
 	return run(ctx, live, func(work context.Context, packet metrics.Packet) error {
 		return backend.SendMetrics(work, token, packet)
-	}, func() collectFunc {
-		linux := host.New()
-		runtime := docker.New()
-		return func(ctx context.Context, name string, packet *metrics.Packet) {
-			hostMetrics, failures := linux.Collect(ctx)
-			packet.Host = hostMetrics
-			for _, err := range failures {
-				log.Debug("host measurement unavailable", "reason", err)
-			}
-
-			collectCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
-			defer cancel()
-			runtimeMetrics, status, err := runtime.Collect(collectCtx, name)
-			packet.Runtime, packet.RuntimeStatus = runtimeMetrics, status
-			if err != nil {
-				log.Debug("Docker measurement unavailable", "reason", err)
-			}
+	}, func(settings config.Config) collectFunc {
+		if settings.RuntimeType == "SYSTEMD" {
+			return collectMetrics(host.New().Collect, systemd.New(), settings.RuntimeType, log)
 		}
+		return collectMetrics(host.New().Collect, docker.New(), settings.RuntimeType, log)
 	}, log)
 }
 
-func run(ctx context.Context, live *config.Live, send sendFunc, newCollector func() collectFunc, log *slog.Logger) error {
+func collectMetrics(collectHost func(context.Context) (metrics.Host, []error), runtime runtimeCollector,
+	runtimeType string, log *slog.Logger) collectFunc {
+	return func(ctx context.Context, name string, packet *metrics.Packet) {
+		hostMetrics, failures := collectHost(ctx)
+		packet.Host = hostMetrics
+		for _, err := range failures {
+			log.Debug("host measurement unavailable", "reason", err)
+		}
+
+		collectCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+		defer cancel()
+		runtimeMetrics, status, err := runtime.Collect(collectCtx, name)
+		packet.Runtime, packet.RuntimeStatus = runtimeMetrics, status
+		if err != nil {
+			log.Debug("runtime measurement unavailable", "runtimeType", runtimeType, "reason", err)
+		}
+	}
+}
+
+func run(ctx context.Context, live *config.Live, send sendFunc, newCollector func(config.Config) collectFunc, log *slog.Logger) error {
 	for ctx.Err() == nil {
 		settings, work, changed := live.Snapshot()
 		if work == nil {
@@ -52,7 +62,7 @@ func run(ctx context.Context, live *config.Live, send sendFunc, newCollector fun
 			}
 			continue
 		}
-		if err := monitor(work, live, settings, send, newCollector(), log); err != nil {
+		if err := monitor(work, live, settings, send, newCollector(settings), log); err != nil {
 			return err
 		}
 	}
@@ -62,6 +72,10 @@ func run(ctx context.Context, live *config.Live, send sendFunc, newCollector fun
 func monitor(work context.Context, live *config.Live, settings config.Config, send sendFunc,
 	collect collectFunc, log *slog.Logger) error {
 	interval := time.Duration(settings.IntervalSeconds) * time.Second
+	selector := settings.RuntimeConfig["containerName"]
+	if settings.RuntimeType == "SYSTEMD" {
+		selector = settings.RuntimeConfig["unitName"]
+	}
 	backoff := time.Second
 	hadFailure := false
 	for work.Err() == nil {
@@ -70,7 +84,7 @@ func monitor(work context.Context, live *config.Live, settings config.Config, se
 			ConfigVersion: settings.Version, CollectedAt: start.UTC().Truncate(time.Microsecond),
 			RuntimeStatus: metrics.Unknown, GameInterfaceStatus: "NOT_APPLICABLE",
 		}
-		collect(work, settings.RuntimeConfig["containerName"], &packet)
+		collect(work, selector, &packet)
 		if work.Err() != nil {
 			return nil
 		}
