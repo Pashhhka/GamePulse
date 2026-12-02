@@ -125,6 +125,12 @@ class AgentController {
         return config(operations.agentConfig(token(request)));
     }
 
+    @PostMapping(path = "/agent/metrics", consumes = MediaType.APPLICATION_JSON_VALUE)
+    AgentOperations.MetricsAccepted metrics(HttpServletRequest request) throws IOException {
+        String credential = token(request);
+        return operations.metrics(credential, MetricsRequests.packet(body(request)));
+    }
+
     private static UUID owner(Jwt jwt) {
         return UUID.fromString(jwt.getSubject());
     }

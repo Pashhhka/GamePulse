@@ -15,6 +15,12 @@ import com.gamepulse.inventory.application.Inventory.AgentTarget;
 import com.gamepulse.inventory.application.InventoryFailure;
 import com.gamepulse.inventory.domain.GameServer;
 import com.gamepulse.inventory.domain.RuntimeSelection;
+import com.gamepulse.monitoring.domain.Metrics.Observation;
+import com.gamepulse.monitoring.domain.Metrics.Packet;
+import com.gamepulse.monitoring.domain.Metrics.Scope;
+import com.gamepulse.monitoring.domain.Metrics.Source;
+import com.gamepulse.monitoring.domain.SourceSelection;
+import com.gamepulse.monitoring.infrastructure.JdbcMetrics;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -34,19 +40,22 @@ public class AgentOperations {
     public record Configuration(GameServer server, MonitoringConfig config) { }
     public record ConfigurationChange(RuntimeSelection selection, InitialSettings settings, boolean enabled) { }
     public record Control(int desiredConfigVersion, boolean monitoringEnabled) { }
+    public record MetricsAccepted(boolean accepted, int desiredConfigVersion, boolean monitoringEnabled) { }
     public record EnrollmentResult(AgentLifecycle.Connected connected, Configuration config) { }
 
     private final Inventory inventory;
     private final AgentProvisioning provisioning;
     private final AgentLifecycle lifecycle;
+    private final JdbcMetrics metrics;
     private final Clock clock;
     private final TransactionTemplate transaction;
 
     AgentOperations(Inventory inventory, AgentProvisioning provisioning, AgentLifecycle lifecycle,
-                    Clock clock, PlatformTransactionManager manager) {
+                    JdbcMetrics metrics, Clock clock, PlatformTransactionManager manager) {
         this.inventory = inventory;
         this.provisioning = provisioning;
         this.lifecycle = lifecycle;
+        this.metrics = metrics;
         this.clock = clock;
         transaction = new TransactionTemplate(manager);
     }
@@ -69,8 +78,10 @@ public class AgentOperations {
 
     public void revoke(UUID owner, UUID serverId) {
         transaction.executeWithoutResult(tx -> {
-            inventory.lockForAgent(owner, serverId);
-            lifecycle.revoke(lifecycle.lock(serverId), now());
+            AgentTarget target = inventory.lockForAgent(owner, serverId);
+            LockedAgent agent = lifecycle.lock(serverId);
+            lifecycle.revoke(agent, now());
+            metrics.clearSource(target.server().hostId(), agent.agent().id());
         });
     }
 
@@ -86,7 +97,7 @@ public class AgentOperations {
                                       Supplier<ConfigurationChange> change) {
         return transaction.execute(tx -> {
             AgentTarget target = inventory.lockForAgent(owner, serverId);
-            lifecycle.lock(serverId);
+            LockedAgent agent = lifecycle.lock(serverId);
             GameServer server = target.server();
             MonitoringConfig current = provisioning.read(serverId).config();
             if (current.version() != expectedVersion.getAsInt()) {
@@ -95,6 +106,9 @@ public class AgentOperations {
             ConfigurationChange requested = change.get();
             MonitoringConfig config = provisioning.change(current, server.gameType() == GameServer.GameType.MINECRAFT,
                     requested.settings(), requested.enabled(), !server.runtime().equals(requested.selection()), now());
+            if (!config.monitoringEnabled() || !server.runtime().equals(requested.selection())) {
+                metrics.clearSource(server.hostId(), agent.agent().id());
+            }
             return new Configuration(inventory.changeRuntime(server, requested.selection()), config);
         });
     }
@@ -120,6 +134,62 @@ public class AgentOperations {
 
     public Configuration agentConfig(String token) {
         return authenticatedCall(token, null);
+    }
+
+    public MetricsAccepted metrics(String token, Packet packet) {
+        byte[] digest = AgentTokens.digest(token, INVALID_AGENT_TOKEN);
+        Instant receivedAt = now();
+        return transaction.execute(tx -> {
+            UUID serverId = lifecycle.credentialServer(digest);
+            GameServer server = lockAuthenticatedTarget(serverId, INVALID_AGENT_TOKEN).server();
+            LockedAgent locked = lifecycle.lock(serverId);
+            lifecycle.authenticate(locked, digest);
+            MonitoringConfig config = provisioning.read(serverId).config();
+            if (!config.monitoringEnabled()) {
+                throw new AgentFailure(MONITORING_PAUSED);
+            }
+            if (packet.configVersion() != config.version()) {
+                throw new AgentFailure(CONFIG_VERSION_MISMATCH);
+            }
+            Instant recordedAt = packet.collectedAt();
+            if (recordedAt.isBefore(receivedAt.minusSeconds(120)) || recordedAt.isAfter(receivedAt.plusSeconds(30))
+                    || server.gameType() != GameServer.GameType.GENERIC || server.runtime().type() != RuntimeSelection.Type.DOCKER) {
+                throw new AgentFailure(INVALID_REQUEST);
+            }
+            Agent agent = locked.agent();
+            persistHost(server.hostId(), agent, config, packet, receivedAt);
+            metrics.append(Scope.RUNTIME, serverId, packet.runtime(), agent.id(), recordedAt, receivedAt, config.version());
+            metrics.observe(serverId, new Observation(recordedAt, receivedAt, config.version(), packet.runtimeStatus()));
+            return new MetricsAccepted(true, config.version(), true);
+        });
+    }
+
+    private void persistHost(UUID hostId, Agent agent, MonitoringConfig config, Packet packet, Instant receivedAt) {
+        if (packet.host().isEmpty()) {
+            return;
+        }
+        Instant now = now();
+        Instant recordedAt = packet.collectedAt();
+        Source previous = metrics.source(hostId);
+        boolean active = isActive(previous, now);
+        boolean senderAvailable = agent.at(now).status() == Agent.Status.ONLINE;
+        boolean fresh = SourceSelection.fresh(now, config.intervalSeconds(), recordedAt, receivedAt);
+        if (!SourceSelection.mayStore(previous, active, agent.id(), recordedAt, senderAvailable, fresh)) {
+            return;
+        }
+        boolean inserted = metrics.append(Scope.HOST, hostId, packet.host(), agent.id(), recordedAt, receivedAt, config.version());
+        if (inserted && (!active || recordedAt.isAfter(previous.recordedAt()))) {
+            metrics.setSource(hostId, agent.id(), active ? previous.activatedAt() : recordedAt, recordedAt, receivedAt);
+        }
+    }
+
+    private boolean isActive(Source source, Instant now) {
+        if (source == null || source.serverId() == null) {
+            return false;
+        }
+        var previous = provisioning.read(source.serverId());
+        return previous.agent().at(now).status() == Agent.Status.ONLINE && previous.config().monitoringEnabled()
+                && SourceSelection.fresh(now, previous.config().intervalSeconds(), source.recordedAt(), source.receivedAt());
     }
 
     private Configuration authenticatedCall(String token, Heartbeat heartbeat) {
