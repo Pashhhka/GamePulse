@@ -47,7 +47,7 @@ APPROVED: префикс /api/v1, JSON, UTC ISO-8601, REST для ресурсо
 | GET | /agent/config | Полная текущая конфигурация при старте или изменении версии |
 | POST | /agent/metrics | Пакет числовых метрик и независимых состояний; 200 после фиксации |
 
-Control работает независимо от мониторинга. Между штатными циклами агент ждёт 15 с. GET config вызывается при старте и изменении версии. Постоянный токен агента используется в control и config. Повторные успешные аутентифицированные обращения обновляют lastSeenAt серверным временем; валидность метрик отдельно. При pause не отправлять метрики, продолжать control. Не открывать HTTP listener в агенте. Config response включает gameType из GameServer, version, intervalSeconds, monitoringEnabled, runtimeType и соответствующий runtimeConfig, gameConfig без секретов. PUT config проверяет неизменяемый gameType и обновляет версию только при изменении; для защиты от потерянных обновлений проверяется expectedVersion, при несовпадении возвращается 409.
+Control работает независимо от мониторинга. Между штатными циклами агент ждёт 15 с. GET config вызывается при старте и изменении версии. Постоянный токен агента используется в control и config. Успешные аутентифицированные запросы control и GET config обновляют lastSeenAt серверным временем. При pause не отправлять метрики, продолжать control. Не открывать HTTP listener в агенте. Config response включает gameType из GameServer, version, intervalSeconds, monitoringEnabled, runtimeType и соответствующий runtimeConfig, gameConfig без секретов. PUT config проверяет неизменяемый gameType и обновляет версию только при изменении; для защиты от потерянных обновлений проверяется expectedVersion, при несовпадении возвращается 409.
 
 ### 2.3 Пример пакета
 
