@@ -153,7 +153,7 @@ public class AgentOperations {
             }
             Instant recordedAt = packet.collectedAt();
             if (recordedAt.isBefore(receivedAt.minusSeconds(120)) || recordedAt.isAfter(receivedAt.plusSeconds(30))
-                    || server.gameType() != GameServer.GameType.GENERIC || server.runtime().type() != RuntimeSelection.Type.DOCKER) {
+                    || server.gameType() != GameServer.GameType.GENERIC) {
                 throw new AgentFailure(INVALID_REQUEST);
             }
             Agent agent = locked.agent();

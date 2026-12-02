@@ -453,6 +453,61 @@ class AgentLifecycleIT {
         assertEquals("RUNNING", result(call("GET", b + "/metrics/current", owner, null), 200).path("runtimeStatus").asString());
     }
 
+    @Test
+    void acceptsSystemdMetricsAndUsesExistingStateAndConfigRules() throws Exception {
+        String host = host();
+        String selector = "gamepulse@survival.service";
+        var runtime = Map.of("unitName", selector);
+        String server = "/game-servers/" + result(call("POST", host + "/game-servers", owner,
+                Map.of("name", "Systemd fixture", "gameType", "GENERIC", "monitoringConfig",
+                        Map.of("runtimeType", "SYSTEMD", "runtimeConfig", runtime))), 201).path("id").asString();
+        var enrolled = result(enroll(issue(server), MACHINE), 200);
+        String token = enrolled.path("agentToken").asString();
+        var config = result(call("GET", AGENT_API + "/config", token, null), 200);
+        assertEquals("SYSTEMD", config.path("runtimeType").asString());
+        assertEquals(selector, config.path("runtimeConfig").path("unitName").asString());
+        var before = result(call("GET", server + "/agent", owner, null), 200).path("lastSeenAt");
+
+        Instant initial = clock.instant().plusSeconds(1);
+        clock.advance(1);
+        var running = new java.util.HashMap<>(packet(1, initial, 12.5));
+        running.put("runtimeMetrics", Map.of("cpuUsage", 1.25, "memoryUsedBytes", 8192));
+        result(sendMetrics(token, running), 200);
+        assertEquals(before, result(call("GET", server + "/agent", owner, null), 200).path("lastSeenAt"));
+        var current = result(call("GET", server + "/metrics/current", owner, null), 200);
+        assertEquals("RUNNING", current.path("runtimeStatus").asString());
+        assertEquals("NOT_APPLICABLE", current.path("gameInterfaceStatus").asString());
+        assertEquals(1.25, current.path("metrics").get(0).path("value").asDouble());
+        assertEquals(8192, current.path("metrics").get(1).path("value").asInt());
+        assertEquals(enrolled.path("agentId"), result(call("GET", host + "/metrics/current", owner, null), 200)
+                .path("activeSourceAgentId"));
+
+        clock.advance(5);
+        result(sendMetrics(token, Map.of("configVersion", 1, "collectedAt", clock.instant().toString(),
+                "runtimeStatus", "STOPPED", "gameInterfaceStatus", "NOT_APPLICABLE")), 200);
+        var stopped = result(call("GET", server + "/metrics/current", owner, null), 200);
+        assertEquals("STOPPED", stopped.path("runtimeStatus").asString());
+        assertTrue(stopped.path("metrics").get(0).path("value").isNull());
+        assertTrue(stopped.path("metrics").get(1).path("value").isNull());
+        assertStatus(server, "ONLINE");
+        var history = result(call("GET", server + "/metrics/history?metricType=MEMORY_USED_BYTES&from="
+                + initial + "&to=" + clock.instant(), owner, null), 200);
+        assertEquals(1, history.path("points").size());
+        assertEquals(8192, history.path("points").get(0).path("value").asInt());
+
+        result(call("PUT", server + "/config", owner, Map.of("expectedVersion", 1, "intervalSeconds", 15,
+                "monitoringEnabled", false, "runtimeType", "SYSTEMD", "runtimeConfig", runtime)), 200);
+        problem(sendMetrics(token, running), 409, "MONITORING_PAUSED");
+        result(control(token, 2), 200);
+        result(call("PUT", server + "/config", owner, Map.of("expectedVersion", 2, "intervalSeconds", 15,
+                "monitoringEnabled", true, "runtimeType", "SYSTEMD", "runtimeConfig", runtime)), 200);
+        problem(sendMetrics(token, running), 409, "CONFIG_VERSION_MISMATCH");
+        clock.advance(5);
+        result(sendMetrics(token, packet(3, clock.instant(), 20)), 200);
+        assertEquals("RUNNING", result(call("GET", server + "/metrics/current", owner, null), 200)
+                .path("runtimeStatus").asString());
+    }
+
     private static UUID id(String path) {
         return UUID.fromString(path.substring(path.lastIndexOf('/') + 1));
     }
