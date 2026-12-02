@@ -1,0 +1,1128 @@
+{
+  "info": {
+    "name": "GamePulse GP-005 — локальная приёмка мониторинга",
+    "description": "Выполняйте запросы по инструкции docs/verification/GP-005.md. Для запуска агентов и управления контейнерами используйте команды из сценариев.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{userJwt}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://127.0.0.1:8080/api/v1"
+    },
+    {
+      "key": "email",
+      "value": ""
+    },
+    {
+      "key": "password",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "userJwt",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "hostId",
+      "value": ""
+    },
+    {
+      "key": "serverAId",
+      "value": ""
+    },
+    {
+      "key": "serverBId",
+      "value": ""
+    },
+    {
+      "key": "agentAId",
+      "value": ""
+    },
+    {
+      "key": "agentBId",
+      "value": ""
+    },
+    {
+      "key": "enrollmentA",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "enrollmentB",
+      "value": "",
+      "type": "string"
+    },
+    {
+      "key": "activeSourceAgentId",
+      "value": ""
+    },
+    {
+      "key": "configVersionA",
+      "value": ""
+    },
+    {
+      "key": "containerA",
+      "value": "gamepulse-generic-a"
+    },
+    {
+      "key": "containerB",
+      "value": "gamepulse-generic-b"
+    },
+    {
+      "key": "from",
+      "value": ""
+    },
+    {
+      "key": "to",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "1. Хост, два сервера и первые метрики",
+      "item": [
+        {
+          "name": "Зарегистрировать тестового пользователя",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/auth/register",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"GP-005 operator\",\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Войти",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/auth/login",
+            "auth": {
+              "type": "noauth"
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"email\": \"{{email}}\",\n  \"password\": \"{{password}}\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const body = pm.response.json();",
+                  "    pm.collectionVariables.set(\"userJwt\", body.accessToken);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Создать Host",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/hosts",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Ubuntu WSL — GP-005\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "    const body = pm.response.json();",
+                  "    pm.collectionVariables.set(\"hostId\", body.id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Создать сервер A",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/hosts/{{hostId}}/game-servers",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Generic A\",\n  \"gameType\": \"GENERIC\",\n  \"monitoringConfig\": {\n    \"intervalSeconds\": 5,\n    \"runtimeType\": \"DOCKER\",\n    \"runtimeConfig\": {\n      \"containerName\": \"{{containerA}}\"\n    }\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "    const body = pm.response.json();",
+                  "    pm.collectionVariables.set(\"serverAId\", body.id);",
+                  "    pm.collectionVariables.set(\"agentAId\", body.agent.id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Создать сервер B",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/hosts/{{hostId}}/game-servers",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Generic B\",\n  \"gameType\": \"GENERIC\",\n  \"monitoringConfig\": {\n    \"intervalSeconds\": 5,\n    \"runtimeType\": \"DOCKER\",\n    \"runtimeConfig\": {\n      \"containerName\": \"{{containerB}}\"\n    }\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "    const body = pm.response.json();",
+                  "    pm.collectionVariables.set(\"serverBId\", body.id);",
+                  "    pm.collectionVariables.set(\"agentBId\", body.agent.id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Выдать токен подключения A",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/game-servers/{{serverAId}}/agent/enrollment-token"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "    const body = pm.response.json();",
+                  "    pm.collectionVariables.set(\"enrollmentA\", body.enrollmentToken);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Выдать токен подключения B",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": "{{baseUrl}}/game-servers/{{serverBId}}/agent/enrollment-token"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 201\", () => pm.response.to.have.status(201));",
+                  "if (pm.response.code === 201) {",
+                  "    const body = pm.response.json();",
+                  "    pm.collectionVariables.set(\"enrollmentB\", body.enrollmentToken);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Состояние агента A",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/game-servers/{{serverAId}}/agent"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const body = pm.response.json();",
+                  "    pm.collectionVariables.set(\"agentAId\", body.id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Состояние агента B",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/game-servers/{{serverBId}}/agent"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const body = pm.response.json();",
+                  "    pm.collectionVariables.set(\"agentBId\", body.id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Текущие метрики хоста",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/hosts/{{hostId}}/metrics/current"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const body = pm.response.json();",
+                  "    pm.test(\"Источник и каталог метрик доступны в ответе\", () => {",
+                  "        pm.expect(body).to.have.property(\"activeSourceAgentId\");",
+                  "        pm.expect(body.metrics).to.have.length(5);",
+                  "    });",
+                  "    pm.collectionVariables.set(\"activeSourceAgentId\", body.activeSourceAgentId || \"\");",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Текущие метрики A",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/game-servers/{{serverAId}}/metrics/current"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const body = pm.response.json();",
+                  "    pm.test(\"Состояние runtime и каталог метрик\", () => {",
+                  "        pm.expect([\"RUNNING\", \"STOPPED\", \"UNKNOWN\"]).to.include(body.runtimeStatus);",
+                  "        pm.expect(body.gameInterfaceStatus).to.eql(\"NOT_APPLICABLE\");",
+                  "        pm.expect(body.metrics).to.have.length(2);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Текущие метрики B",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/game-servers/{{serverBId}}/metrics/current"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const body = pm.response.json();",
+                  "    pm.test(\"Состояние runtime и каталог метрик\", () => {",
+                  "        pm.expect([\"RUNNING\", \"STOPPED\", \"UNKNOWN\"]).to.include(body.runtimeStatus);",
+                  "        pm.expect(body.gameInterfaceStatus).to.eql(\"NOT_APPLICABLE\");",
+                  "        pm.expect(body.metrics).to.have.length(2);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "2. Текущие и исторические значения",
+      "item": [
+        {
+          "name": "Текущие метрики хоста",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/hosts/{{hostId}}/metrics/current"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const body = pm.response.json();",
+                  "    pm.test(\"Источник и каталог метрик доступны в ответе\", () => {",
+                  "        pm.expect(body).to.have.property(\"activeSourceAgentId\");",
+                  "        pm.expect(body.metrics).to.have.length(5);",
+                  "    });",
+                  "    pm.collectionVariables.set(\"activeSourceAgentId\", body.activeSourceAgentId || \"\");",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Текущие метрики A",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/game-servers/{{serverAId}}/metrics/current"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const body = pm.response.json();",
+                  "    pm.test(\"Состояние runtime и каталог метрик\", () => {",
+                  "        pm.expect([\"RUNNING\", \"STOPPED\", \"UNKNOWN\"]).to.include(body.runtimeStatus);",
+                  "        pm.expect(body.gameInterfaceStatus).to.eql(\"NOT_APPLICABLE\");",
+                  "        pm.expect(body.metrics).to.have.length(2);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Текущие метрики B",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/game-servers/{{serverBId}}/metrics/current"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const body = pm.response.json();",
+                  "    pm.test(\"Состояние runtime и каталог метрик\", () => {",
+                  "        pm.expect([\"RUNNING\", \"STOPPED\", \"UNKNOWN\"]).to.include(body.runtimeStatus);",
+                  "        pm.expect(body.gameInterfaceStatus).to.eql(\"NOT_APPLICABLE\");",
+                  "        pm.expect(body.metrics).to.have.length(2);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "История CPU хоста",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/hosts/{{hostId}}/metrics/history?metricType=CPU_USAGE&from={{from}}&to={{to}}"
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"from\", new Date(Date.now() - 10 * 60 * 1000).toISOString());",
+                  "pm.collectionVariables.set(\"to\", new Date(Date.now() + 1000).toISOString());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const body = pm.response.json();",
+                  "    pm.test(\"Один ряд с точками в порядке времени\", () => {",
+                  "        pm.expect(body.metricType).to.eql(\"CPU_USAGE\");",
+                  "        pm.expect(body.points).to.be.an(\"array\");",
+                  "        const at = body.points.map(point => point.recordedAt);",
+                  "        for (let i = 1; i < at.length; i++) {",
+                  "            pm.expect(at[i] > at[i - 1] || Date.parse(at[i]) === Date.parse(at[i - 1])).to.eql(true);",
+                  "        }",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "История RAM контейнера A",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/game-servers/{{serverAId}}/metrics/history?metricType=MEMORY_USED_BYTES&from={{from}}&to={{to}}"
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"from\", new Date(Date.now() - 10 * 60 * 1000).toISOString());",
+                  "pm.collectionVariables.set(\"to\", new Date(Date.now() + 1000).toISOString());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const body = pm.response.json();",
+                  "    pm.test(\"Один ряд с точками в порядке времени\", () => {",
+                  "        pm.expect(body.metricType).to.eql(\"MEMORY_USED_BYTES\");",
+                  "        pm.expect(body.points).to.be.an(\"array\");",
+                  "        const at = body.points.map(point => point.recordedAt);",
+                  "        for (let i = 1; i < at.length; i++) {",
+                  "            pm.expect(at[i] > at[i - 1] || Date.parse(at[i]) === Date.parse(at[i - 1])).to.eql(true);",
+                  "        }",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "История RAM контейнера B",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/game-servers/{{serverBId}}/metrics/history?metricType=MEMORY_USED_BYTES&from={{from}}&to={{to}}"
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"from\", new Date(Date.now() - 10 * 60 * 1000).toISOString());",
+                  "pm.collectionVariables.set(\"to\", new Date(Date.now() + 1000).toISOString());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const body = pm.response.json();",
+                  "    pm.test(\"Один ряд с точками в порядке времени\", () => {",
+                  "        pm.expect(body.metricType).to.eql(\"MEMORY_USED_BYTES\");",
+                  "        pm.expect(body.points).to.be.an(\"array\");",
+                  "        const at = body.points.map(point => point.recordedAt);",
+                  "        for (let i = 1; i < at.length; i++) {",
+                  "            pm.expect(at[i] > at[i - 1] || Date.parse(at[i]) === Date.parse(at[i - 1])).to.eql(true);",
+                  "        }",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "3. Остановка контейнера A",
+      "item": [
+        {
+          "name": "Текущие метрики A",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/game-servers/{{serverAId}}/metrics/current"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const body = pm.response.json();",
+                  "    pm.test(\"Состояние runtime и каталог метрик\", () => {",
+                  "        pm.expect([\"RUNNING\", \"STOPPED\", \"UNKNOWN\"]).to.include(body.runtimeStatus);",
+                  "        pm.expect(body.gameInterfaceStatus).to.eql(\"NOT_APPLICABLE\");",
+                  "        pm.expect(body.metrics).to.have.length(2);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Состояние агента A",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/game-servers/{{serverAId}}/agent"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const body = pm.response.json();",
+                  "    pm.collectionVariables.set(\"agentAId\", body.id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Текущие метрики B",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/game-servers/{{serverBId}}/metrics/current"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const body = pm.response.json();",
+                  "    pm.test(\"Состояние runtime и каталог метрик\", () => {",
+                  "        pm.expect([\"RUNNING\", \"STOPPED\", \"UNKNOWN\"]).to.include(body.runtimeStatus);",
+                  "        pm.expect(body.gameInterfaceStatus).to.eql(\"NOT_APPLICABLE\");",
+                  "        pm.expect(body.metrics).to.have.length(2);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Текущие метрики хоста",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/hosts/{{hostId}}/metrics/current"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const body = pm.response.json();",
+                  "    pm.test(\"Источник и каталог метрик доступны в ответе\", () => {",
+                  "        pm.expect(body).to.have.property(\"activeSourceAgentId\");",
+                  "        pm.expect(body.metrics).to.have.length(5);",
+                  "    });",
+                  "    pm.collectionVariables.set(\"activeSourceAgentId\", body.activeSourceAgentId || \"\");",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "4. Переключение источника",
+      "item": [
+        {
+          "name": "Текущие метрики хоста",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/hosts/{{hostId}}/metrics/current"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const body = pm.response.json();",
+                  "    pm.test(\"Источник и каталог метрик доступны в ответе\", () => {",
+                  "        pm.expect(body).to.have.property(\"activeSourceAgentId\");",
+                  "        pm.expect(body.metrics).to.have.length(5);",
+                  "    });",
+                  "    pm.collectionVariables.set(\"activeSourceAgentId\", body.activeSourceAgentId || \"\");",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Состояние агента A",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/game-servers/{{serverAId}}/agent"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const body = pm.response.json();",
+                  "    pm.collectionVariables.set(\"agentAId\", body.id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Состояние агента B",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/game-servers/{{serverBId}}/agent"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const body = pm.response.json();",
+                  "    pm.collectionVariables.set(\"agentBId\", body.id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Текущие метрики A",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/game-servers/{{serverAId}}/metrics/current"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const body = pm.response.json();",
+                  "    pm.test(\"Состояние runtime и каталог метрик\", () => {",
+                  "        pm.expect([\"RUNNING\", \"STOPPED\", \"UNKNOWN\"]).to.include(body.runtimeStatus);",
+                  "        pm.expect(body.gameInterfaceStatus).to.eql(\"NOT_APPLICABLE\");",
+                  "        pm.expect(body.metrics).to.have.length(2);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Текущие метрики B",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/game-servers/{{serverBId}}/metrics/current"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const body = pm.response.json();",
+                  "    pm.test(\"Состояние runtime и каталог метрик\", () => {",
+                  "        pm.expect([\"RUNNING\", \"STOPPED\", \"UNKNOWN\"]).to.include(body.runtimeStatus);",
+                  "        pm.expect(body.gameInterfaceStatus).to.eql(\"NOT_APPLICABLE\");",
+                  "        pm.expect(body.metrics).to.have.length(2);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "История RAM хоста",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/hosts/{{hostId}}/metrics/history?metricType=MEMORY_USED_BYTES&from={{from}}&to={{to}}"
+          },
+          "event": [
+            {
+              "listen": "prerequest",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.collectionVariables.set(\"from\", new Date(Date.now() - 10 * 60 * 1000).toISOString());",
+                  "pm.collectionVariables.set(\"to\", new Date(Date.now() + 1000).toISOString());"
+                ]
+              }
+            },
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const body = pm.response.json();",
+                  "    pm.test(\"Один ряд с точками в порядке времени\", () => {",
+                  "        pm.expect(body.metricType).to.eql(\"MEMORY_USED_BYTES\");",
+                  "        pm.expect(body.points).to.be.an(\"array\");",
+                  "        const at = body.points.map(point => point.recordedAt);",
+                  "        for (let i = 1; i < at.length; i++) {",
+                  "            pm.expect(at[i] > at[i - 1] || Date.parse(at[i]) === Date.parse(at[i - 1])).to.eql(true);",
+                  "        }",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "5. Пауза и возобновление",
+      "item": [
+        {
+          "name": "Прочитать настройки A",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/game-servers/{{serverAId}}/config"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const body = pm.response.json();",
+                  "    pm.collectionVariables.set(\"configVersionA\", body.version);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Приостановить мониторинг A",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/game-servers/{{serverAId}}/config",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"expectedVersion\": {{configVersionA}},\n  \"monitoringEnabled\": false,\n  \"intervalSeconds\": 5,\n  \"runtimeType\": \"DOCKER\",\n  \"runtimeConfig\": {\n    \"containerName\": \"{{containerA}}\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const body = pm.response.json();",
+                  "    pm.collectionVariables.set(\"configVersionA\", body.version);",
+                  "    pm.test(\"Флаг мониторинга применён в Backend\", () => pm.expect(body.monitoringEnabled).to.eql(false));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Состояние агента A",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/game-servers/{{serverAId}}/agent"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const body = pm.response.json();",
+                  "    pm.collectionVariables.set(\"agentAId\", body.id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Текущие метрики A",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/game-servers/{{serverAId}}/metrics/current"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const body = pm.response.json();",
+                  "    pm.test(\"Состояние runtime и каталог метрик\", () => {",
+                  "        pm.expect([\"RUNNING\", \"STOPPED\", \"UNKNOWN\"]).to.include(body.runtimeStatus);",
+                  "        pm.expect(body.gameInterfaceStatus).to.eql(\"NOT_APPLICABLE\");",
+                  "        pm.expect(body.metrics).to.have.length(2);",
+                  "    });",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Текущие метрики хоста",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/hosts/{{hostId}}/metrics/current"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const body = pm.response.json();",
+                  "    pm.test(\"Источник и каталог метрик доступны в ответе\", () => {",
+                  "        pm.expect(body).to.have.property(\"activeSourceAgentId\");",
+                  "        pm.expect(body.metrics).to.have.length(5);",
+                  "    });",
+                  "    pm.collectionVariables.set(\"activeSourceAgentId\", body.activeSourceAgentId || \"\");",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Возобновить мониторинг A",
+          "request": {
+            "method": "PUT",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/game-servers/{{serverAId}}/config",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"expectedVersion\": {{configVersionA}},\n  \"monitoringEnabled\": true,\n  \"intervalSeconds\": 5,\n  \"runtimeType\": \"DOCKER\",\n  \"runtimeConfig\": {\n    \"containerName\": \"{{containerA}}\"\n  }\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "if (pm.response.code === 200) {",
+                  "    const body = pm.response.json();",
+                  "    pm.collectionVariables.set(\"configVersionA\", body.version);",
+                  "    pm.test(\"Флаг мониторинга применён в Backend\", () => pm.expect(body.monitoringEnabled).to.eql(true));",
+                  "}"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
