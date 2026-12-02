@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Pashhhka/GamePulse/agent/internal/config"
+	"github.com/Pashhhka/GamePulse/agent/internal/metrics"
 )
 
 const responseLimit = 64 << 10
@@ -26,6 +27,7 @@ type Client struct {
 
 type HTTPError struct {
 	Status     int
+	Code       string
 	RetryAfter time.Duration
 }
 
@@ -97,6 +99,19 @@ func (c *Client) Config(ctx context.Context, token string) (config.Config, error
 	return result, err
 }
 
+func (c *Client) SendMetrics(ctx context.Context, token string, packet metrics.Packet) error {
+	var result struct {
+		Accepted             bool `json:"accepted"`
+		DesiredConfigVersion int  `json:"desiredConfigVersion"`
+		MonitoringEnabled    bool `json:"monitoringEnabled"`
+	}
+	err := c.call(ctx, http.MethodPost, "/agent/metrics", token, packet, &result)
+	if err == nil && (!result.Accepted || result.DesiredConfigVersion != packet.ConfigVersion || !result.MonitoringEnabled) {
+		return ErrResponse
+	}
+	return err
+}
+
 var ErrNetwork = errors.New("Backend connection failed")
 var ErrResponse = errors.New("invalid Backend response")
 
@@ -126,7 +141,16 @@ func (c *Client) call(ctx context.Context, method, route, token string, input, o
 	}
 	defer res.Body.Close()
 	if res.StatusCode != http.StatusOK {
-		return &HTTPError{Status: res.StatusCode, RetryAfter: retryAfter(res.Header.Get("Retry-After"), time.Now())}
+		failure := &HTTPError{Status: res.StatusCode, RetryAfter: retryAfter(res.Header.Get("Retry-After"), time.Now())}
+		if res.StatusCode == http.StatusConflict {
+			var problem struct {
+				Code string `json:"code"`
+			}
+			if json.NewDecoder(io.LimitReader(res.Body, responseLimit)).Decode(&problem) == nil {
+				failure.Code = problem.Code
+			}
+		}
+		return failure
 	}
 	raw, err := io.ReadAll(io.LimitReader(res.Body, responseLimit+1))
 	if err != nil {

@@ -9,18 +9,19 @@ import (
 	"time"
 
 	"github.com/Pashhhka/GamePulse/agent/internal/client"
+	"github.com/Pashhhka/GamePulse/agent/internal/config"
 	"github.com/Pashhhka/GamePulse/agent/internal/state"
 )
 
 const period = 15 * time.Second
 
 func Run(ctx context.Context, backend *client.Client, directory *state.Directory, s state.State,
-	version string, log *slog.Logger) error {
-	return run(ctx, backend, directory, s, version, log, waitContext)
+	version string, log *slog.Logger, live *config.Live) error {
+	return run(ctx, backend, directory, s, version, log, live, waitContext)
 }
 
 func run(ctx context.Context, backend *client.Client, directory *state.Directory, s state.State,
-	version string, log *slog.Logger, wait func(context.Context, time.Duration) bool) error {
+	version string, log *slog.Logger, live *config.Live, wait func(context.Context, time.Duration) bool) error {
 	heartbeat := client.Heartbeat{AgentVersion: version}
 	if s.Config != nil {
 		heartbeat.AppliedConfigVersion = &s.Config.Version
@@ -33,6 +34,9 @@ func run(ctx context.Context, backend *client.Client, directory *state.Directory
 		control, err := backend.Control(ctx, s.Token, heartbeat)
 		if err == nil {
 			log.Debug("heartbeat accepted", "desiredVersion", control.DesiredConfigVersion, "monitoringEnabled", *control.MonitoringEnabled)
+			if live != nil && (s.Config == nil || s.Config.Version != control.DesiredConfigVersion || !*control.MonitoringEnabled) {
+				live.Suspend()
+			}
 			if fetchOnStart || s.Config == nil || s.Config.Version != control.DesiredConfigVersion ||
 				heartbeat.ConfigStatus == "FAILED" {
 				var failed bool
@@ -46,6 +50,10 @@ func run(ctx context.Context, backend *client.Client, directory *state.Directory
 					heartbeat.ConfigStatus = "APPLIED"
 					log.Info("configuration active", "version", s.Config.Version)
 				}
+			}
+			if live != nil && err == nil && heartbeat.ConfigStatus == "APPLIED" &&
+				(*control.MonitoringEnabled || s.Config.Version > control.DesiredConfigVersion) {
+				live.Apply(*s.Config)
 			}
 		}
 		if ctx.Err() != nil {
@@ -76,8 +84,21 @@ func run(ctx context.Context, backend *client.Client, directory *state.Directory
 			hadFailure = false
 			backoff = time.Second
 		}
-		if !wait(ctx, delay) {
-			return nil
+		if live == nil {
+			if !wait(ctx, delay) {
+				return nil
+			}
+		} else {
+			timer := time.NewTimer(delay)
+			select {
+			case <-ctx.Done():
+				timer.Stop()
+				return nil
+			case <-live.Refresh():
+				fetchOnStart = true
+				timer.Stop()
+			case <-timer.C:
+			}
 		}
 	}
 	return nil

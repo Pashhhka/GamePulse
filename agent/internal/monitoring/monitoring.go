@@ -1,0 +1,119 @@
+package monitoring
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"math/rand/v2"
+	"net/http"
+	"time"
+
+	"github.com/Pashhhka/GamePulse/agent/internal/client"
+	"github.com/Pashhhka/GamePulse/agent/internal/collector/docker"
+	"github.com/Pashhhka/GamePulse/agent/internal/collector/host"
+	"github.com/Pashhhka/GamePulse/agent/internal/config"
+	"github.com/Pashhhka/GamePulse/agent/internal/metrics"
+)
+
+type collectFunc func(context.Context, string, *metrics.Packet)
+type sendFunc func(context.Context, metrics.Packet) error
+
+func Run(ctx context.Context, live *config.Live, backend *client.Client, token string, log *slog.Logger) error {
+	return run(ctx, live, func(work context.Context, packet metrics.Packet) error {
+		return backend.SendMetrics(work, token, packet)
+	}, func() collectFunc {
+		linux := host.New()
+		runtime := docker.New()
+		return func(ctx context.Context, name string, packet *metrics.Packet) {
+			hostMetrics, failures := linux.Collect(ctx)
+			packet.Host = hostMetrics
+			for _, err := range failures {
+				log.Debug("host measurement unavailable", "reason", err)
+			}
+
+			collectCtx, cancel := context.WithTimeout(ctx, 4*time.Second)
+			defer cancel()
+			runtimeMetrics, status, err := runtime.Collect(collectCtx, name)
+			packet.Runtime, packet.RuntimeStatus = runtimeMetrics, status
+			if err != nil {
+				log.Debug("Docker measurement unavailable", "reason", err)
+			}
+		}
+	}, log)
+}
+
+func run(ctx context.Context, live *config.Live, send sendFunc, newCollector func() collectFunc, log *slog.Logger) error {
+	for ctx.Err() == nil {
+		settings, work, changed := live.Snapshot()
+		if work == nil {
+			select {
+			case <-ctx.Done():
+			case <-changed:
+			}
+			continue
+		}
+		if err := monitor(work, live, settings, send, newCollector(), log); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func monitor(work context.Context, live *config.Live, settings config.Config, send sendFunc,
+	collect collectFunc, log *slog.Logger) error {
+	interval := time.Duration(settings.IntervalSeconds) * time.Second
+	backoff := time.Second
+	hadFailure := false
+	for work.Err() == nil {
+		start := time.Now()
+		packet := metrics.Packet{
+			ConfigVersion: settings.Version, CollectedAt: start.UTC().Truncate(time.Microsecond),
+			RuntimeStatus: metrics.Unknown, GameInterfaceStatus: "NOT_APPLICABLE",
+		}
+		collect(work, settings.RuntimeConfig["containerName"], &packet)
+		if work.Err() != nil {
+			return nil
+		}
+		err := send(work, packet)
+		if work.Err() != nil {
+			return nil
+		}
+		delay := time.Until(start.Add(interval))
+		var failure *client.HTTPError
+		errors.As(err, &failure)
+		switch {
+		case err == nil:
+			log.Debug("metrics accepted", "configVersion", settings.Version, "runtimeStatus", packet.RuntimeStatus)
+			if hadFailure {
+				log.Info("metrics delivery restored")
+			}
+			backoff, hadFailure = time.Second, false
+		case failure != nil && failure.Status == http.StatusUnauthorized:
+			return errors.New("agent access was rejected; request a new enrollment token")
+		case failure != nil && failure.Status == http.StatusConflict &&
+			(failure.Code == "CONFIG_VERSION_MISMATCH" || failure.Code == "MONITORING_PAUSED"):
+			live.RequestRefresh(work)
+			return nil
+		case failure == nil || failure.Status == http.StatusTooManyRequests || failure.Status >= 500:
+			if !hadFailure {
+				log.Warn("metrics delivery failed", "reason", err)
+			}
+			hadFailure = true
+			delay = max(delay, min(time.Minute, backoff+rand.N(backoff/2+1)))
+			if failure != nil {
+				delay = max(delay, failure.RetryAfter)
+			}
+			backoff = min(time.Minute, backoff*2)
+		default:
+			log.Debug("metrics batch rejected", "reason", err)
+		}
+		timer := time.NewTimer(delay)
+		select {
+		case <-work.Done():
+			timer.Stop()
+			return nil
+		case <-timer.C:
+		}
+	}
+	return nil
+}

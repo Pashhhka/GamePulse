@@ -71,7 +71,7 @@ func TestControlRetriesAppliesReportsFailureAndStopsOnUnauthorized(t *testing.T)
 		delays = append(delays, delay)
 		return len(delays) < 9
 	}
-	err = run(context.Background(), backend, dir, s, "dev", slog.New(slog.NewTextHandler(io.Discard, nil)), wait)
+	err = run(context.Background(), backend, dir, s, "dev", slog.New(slog.NewTextHandler(io.Discard, nil)), nil, wait)
 	if err == nil || len(delays) != 5 || delays[0] != 8*time.Second || delays[1] < 2*time.Second {
 		t.Fatalf("expected backoff followed by 401 stop: %v %v", err, delays)
 	}
@@ -90,7 +90,7 @@ func TestControlRetriesAppliesReportsFailureAndStopsOnUnauthorized(t *testing.T)
 func TestCancelledControlReturnsWithoutRequests(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
-	if err := Run(ctx, nil, nil, state.State{}, "dev", slog.Default()); err != nil {
+	if err := Run(ctx, nil, nil, state.State{}, "dev", slog.Default(), nil); err != nil {
 		t.Fatal(err)
 	}
 }
