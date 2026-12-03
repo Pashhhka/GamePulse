@@ -22,13 +22,18 @@ sha256sum --ignore-missing --check SHA256SUMS
 cd "$HOME"
 curl -fLO https://go.dev/dl/go1.27.4.linux-amd64.tar.gz
 printf '%s  %s\n' 7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840 go1.27.4.linux-amd64.tar.gz | sha256sum -c -
+```
+
+После `OK` распакуйте архив в отдельный чистый каталог этой версии:
+
+```sh
 install -d "$HOME/.local/opt/go1.27.4"
 tar -xzf go1.27.4.linux-amd64.tar.gz -C "$HOME/.local/opt/go1.27.4"
 export PATH="$HOME/.local/opt/go1.27.4/go/bin:$PATH"
 go version
 ```
 
-Распаковывайте только после `OK`, в чистый каталог именно этой версии. Для следующих терминалов добавьте строку `export PATH=...` в `~/.profile` либо выполните её в каждом терминале сборки.
+Для следующих терминалов добавьте строку `export PATH=...` в `~/.profile` либо выполните её в каждом терминале сборки.
 
 Клонируйте ту же ревизию, которую использует Backend. Из корня GamePulse выполните:
 
