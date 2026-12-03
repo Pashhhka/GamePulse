@@ -31,4 +31,23 @@
 
 ## Generic Systemd
 
-В [systemd](systemd/) находятся временная игровая служба и лёгкая нагрузка для Ubuntu WSL. Сбор ресурсов проверяется на cgroup v2. Службу устанавливают под `/run`, агент запускают обычным пользователем. Команды установки, запуска, остановки и очистки приведены в [GP-006](../docs/verification/GP-006.md). Для ручных запросов импортируйте [Postman-коллекцию](postman/GP-006.postman_collection.json).
+Агент и временная служба запускаются в отдельном Ubuntu WSL 2 `GamePulse-TestLab`. Backend и PostgreSQL остаются в Docker Desktop.
+
+**Первый запуск.** Выполните [однократную подготовку WSL и сборку агента в Ubuntu разработки](GamePulse-TestLab.md). Из Windows PowerShell в корне репозитория передайте бинарник:
+
+```powershell
+.\test-lab\TestLab.ps1 UpdateAgent
+```
+
+**Повторный запуск.** Откройте терминал стенда, если он ещё закрыт. Оставьте его открытым, а из отдельного PowerShell в корне проекта выполните команды запуска и проверки:
+
+```powershell
+wsl.exe -d GamePulse-TestLab -u gamepulse --cd /home/gamepulse
+```
+
+```powershell
+.\test-lab\TestLab.ps1 Start
+.\test-lab\TestLab.ps1 Check
+```
+
+При `Ready` перейдите к [ручной приёмке GP-006](../docs/verification/GP-006.md) и [Postman-коллекции](postman/GP-006.postman_collection.json). После сценариев остановите агент и выполните [очистку](GamePulse-TestLab.md#очистка-и-повторное-использование). Стенд переиспользуется для GP-007.
