@@ -11,7 +11,8 @@ fi
 version=dev+unknown
 if revision="$(git rev-parse --short=12 HEAD 2>/dev/null)"; then
     version="dev+g$revision"
-    if changes="$(git status --porcelain --untracked-files=no)" && [ -z "$changes" ]; then
+    # Windows and WSL can use different Git defaults for the same checkout.
+    if changes="$(git -c core.autocrlf=input status --porcelain --untracked-files=no)" && [ -z "$changes" ]; then
         tag="$(git describe --tags --exact-match --match 'v[0-9]*' HEAD 2>/dev/null || true)"
         if printf '%s\n' "$tag" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
             version="$tag"
