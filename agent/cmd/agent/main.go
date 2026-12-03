@@ -19,7 +19,7 @@ import (
 	"github.com/Pashhhka/GamePulse/agent/internal/state"
 )
 
-const version = "dev"
+var version = "dev+unknown"
 
 func main() {
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)

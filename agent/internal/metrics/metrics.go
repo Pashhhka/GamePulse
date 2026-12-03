@@ -23,11 +23,26 @@ const (
 	Unknown RuntimeStatus = "UNKNOWN"
 )
 
+type GameStatus string
+
+const (
+	GameNotApplicable GameStatus = "NOT_APPLICABLE"
+	GameUnknown       GameStatus = "UNKNOWN"
+	GameAvailable     GameStatus = "AVAILABLE"
+	GameUnavailable   GameStatus = "UNAVAILABLE"
+)
+
+type Game struct {
+	PlayersOnline *int32 `json:"playersOnline,omitempty"`
+	PlayersMax    *int32 `json:"playersMax,omitempty"`
+}
+
 type Packet struct {
 	ConfigVersion       int           `json:"configVersion"`
 	CollectedAt         time.Time     `json:"collectedAt"`
 	Host                Host          `json:"hostMetrics"`
 	Runtime             Runtime       `json:"runtimeMetrics"`
 	RuntimeStatus       RuntimeStatus `json:"runtimeStatus"`
-	GameInterfaceStatus string        `json:"gameInterfaceStatus"`
+	Game                *Game         `json:"gameMetrics,omitempty"`
+	GameInterfaceStatus GameStatus    `json:"gameInterfaceStatus"`
 }

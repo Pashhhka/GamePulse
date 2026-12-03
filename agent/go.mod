@@ -2,7 +2,10 @@ module github.com/Pashhhka/GamePulse/agent
 
 go 1.27.4
 
-require github.com/shirou/gopsutil/v4 v4.25.11
+require (
+	github.com/godbus/dbus/v5 v5.2.2
+	github.com/shirou/gopsutil/v4 v4.25.11
+)
 
 require (
 	github.com/ebitengine/purego v0.9.1 // indirect

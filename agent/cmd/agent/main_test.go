@@ -8,7 +8,7 @@ import (
 func TestRunVersion(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 	code := run([]string{"--version"}, &stdout, &stderr)
-	if code != 0 || stdout.String() != "gamepulse-agent dev\n" || stderr.Len() != 0 {
+	if code != 0 || stdout.String() != "gamepulse-agent dev+unknown\n" || stderr.Len() != 0 {
 		t.Fatalf("version: exit = %d, stdout = %q, stderr = %q", code, &stdout, &stderr)
 	}
 }

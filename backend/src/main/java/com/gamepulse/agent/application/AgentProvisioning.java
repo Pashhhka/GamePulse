@@ -9,7 +9,7 @@ import java.time.Instant;
 import java.util.UUID;
 
 public final class AgentProvisioning {
-    public record MinecraftInput(String address, int port, boolean rconEnabled, Integer rconPort) {
+    public record MinecraftInput(String address, int port) {
     }
 
     public record InitialSettings(Integer intervalSeconds, MinecraftInput gameConfig) {
@@ -71,7 +71,7 @@ public final class AgentProvisioning {
             return null;
         }
         try {
-            return new MinecraftSettings(input.address(), input.port(), input.rconEnabled(), input.rconPort());
+            return new MinecraftSettings(input.address(), input.port());
         } catch (InvalidConfig invalid) {
             throw new InvalidInitialSettings();
         }

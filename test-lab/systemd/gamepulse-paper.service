@@ -1,0 +1,13 @@
+[Unit]
+Description=GamePulse TestLab Paper Minecraft server
+After=network-online.target
+
+[Service]
+User=gamepulse
+Group=gamepulse
+WorkingDirectory=/home/gamepulse/.local/share/gamepulse-paper
+ExecStart=/usr/bin/java -Djava.net.preferIPv4Stack=true -Xms512M -Xmx1024M -jar paper.jar --nogui
+CPUAccounting=yes
+MemoryAccounting=yes
+MemoryMax=2200M
+TimeoutStopSec=45

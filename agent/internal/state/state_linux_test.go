@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -44,5 +45,40 @@ func TestStateRoundTripAndExclusiveLock(t *testing.T) {
 	}
 	if _, err := first.Load(); err != nil {
 		t.Fatal("invalid replacement destroyed state")
+	}
+}
+
+func TestLoadsLegacyMinecraftConfigurationAndKeepsStrictState(t *testing.T) {
+	dir, err := Open(filepath.Join(t.TempDir(), "agent"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer dir.Close()
+	path := filepath.Join(dir.path, "state.json")
+	old := `{"backend":"https://example.test","agentId":"01234567-1234-1234-1234-123456789012",
+		"token":"` + base64.RawURLEncoding.EncodeToString(make([]byte, 32)) + `",
+		"config":{"gameType":"MINECRAFT","version":1,"intervalSeconds":5,"monitoringEnabled":true,
+		"runtimeType":"DOCKER","runtimeConfig":{"containerName":"paper"},"updatedAt":"2026-01-01T00:00:00Z",
+		"gameConfig":{"address":"::1","port":25565,"rconEnabled":true,"rconPort":25575}}}`
+	if err := os.WriteFile(path, []byte(old), 0600); err != nil {
+		t.Fatal(err)
+	}
+	stored, err := dir.Load()
+	if err != nil || stored.Config == nil || stored.Config.GameConfig == nil || stored.Config.GameConfig.Port != 25565 {
+		t.Fatalf("legacy settings could not be read: %v", err)
+	}
+	if err := dir.Save(stored); err != nil {
+		t.Fatal(err)
+	}
+	current, err := os.ReadFile(path)
+	if err != nil || strings.Contains(string(current), "rcon") {
+		t.Fatal("retired fields were retained")
+	}
+	bad := strings.Replace(old, "rconEnabled", "unexpected", 1)
+	if err := os.WriteFile(path, []byte(bad), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := dir.Load(); err == nil {
+		t.Fatal("unrecognized field was accepted")
 	}
 }

@@ -1,6 +1,8 @@
 # Local AI instructions
 AGENTS.md
 /docs/prompts/
+/.internal/
+/REPORT_CONTEXT.md
 
 # Local automation and cloud configuration
 /.agents/
@@ -29,6 +31,24 @@ AGENTS.md
 # Logs and temporary files
 *.log
 *.tmp
+
+# Local state and generated demo data
+/test-lab/local/
+/test-lab/results/
+state.json
+.state-*
+*.part
+*.wsl
+*.vhdx
+/test-lab/**/*.jar
+/test-lab/**/eula.txt
+/test-lab/**/world/
+/test-lab/**/world_nether/
+/test-lab/**/world_the_end/
+*.pem
+*.key
+*.p12
+*.pfx
 
 # JMeter generated results
 /tests/load/results/

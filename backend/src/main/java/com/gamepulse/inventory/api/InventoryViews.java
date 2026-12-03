@@ -33,7 +33,7 @@ final class InventoryViews {
     record AgentView(UUID id, String status) {
     }
 
-    record MinecraftView(String address, int port, boolean rconEnabled, Integer rconPort) {
+    record MinecraftView(String address, int port) {
     }
 
     record ConfigView(int version, int intervalSeconds, boolean monitoringEnabled, Type runtimeType,
@@ -51,7 +51,7 @@ final class InventoryViews {
             String selectorField = server.runtime().type() == Type.DOCKER ? "containerName" : "unitName";
             var configuration = new ConfigView(config.version(), config.intervalSeconds(), config.monitoringEnabled(),
                     server.runtime().type(), Map.of(selectorField, server.runtime().selector()),
-                    game == null ? null : new MinecraftView(game.address(), game.port(), game.rconEnabled(), game.rconPort()),
+                    game == null ? null : new MinecraftView(game.address(), game.port()),
                     config.updatedAt());
             return new ServerView(server.id(), server.hostId(), server.name(), server.description(),
                     server.gameType(), server.createdAt(), new AgentView(agent.id(), agent.status().name()), configuration);

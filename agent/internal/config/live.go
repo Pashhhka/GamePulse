@@ -30,7 +30,7 @@ func (l *Live) Snapshot() (Config, context.Context, <-chan struct{}) {
 func (l *Live) Apply(c Config) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if c.GameType != "GENERIC" || c.RuntimeType != "DOCKER" || !*c.MonitoringEnabled {
+	if (c.GameType != "GENERIC" && c.GameType != "MINECRAFT") || !*c.MonitoringEnabled || (c.RuntimeType != "DOCKER" && c.RuntimeType != "SYSTEMD") {
 		l.suspend()
 		return
 	}

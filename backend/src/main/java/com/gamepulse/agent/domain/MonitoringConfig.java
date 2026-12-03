@@ -5,10 +5,9 @@ import java.util.UUID;
 
 public record MonitoringConfig(UUID gameServerId, int version, int intervalSeconds, boolean monitoringEnabled,
                                MinecraftSettings gameConfig, Instant updatedAt) {
-    public record MinecraftSettings(String address, int port, boolean rconEnabled, Integer rconPort) {
+    public record MinecraftSettings(String address, int port) {
         public MinecraftSettings {
-            if (!("127.0.0.1".equals(address) || "::1".equals(address)) || !validPort(port)
-                    || (rconEnabled ? rconPort == null || !validPort(rconPort) : rconPort != null)) {
+            if (!("127.0.0.1".equals(address) || "::1".equals(address)) || !validPort(port)) {
                 throw new InvalidConfig();
             }
         }

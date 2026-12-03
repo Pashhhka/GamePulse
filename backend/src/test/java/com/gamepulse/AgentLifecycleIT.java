@@ -117,7 +117,7 @@ class AgentLifecycleIT {
     void migratesMonitoringAndPreservesFirstSampleUntilRetentionCutoff() throws Exception {
         String schema = "gp005_upgrade";
         Flyway.configure().dataSource(jdbc.getDataSource()).schemas(schema).target("4").load().migrate();
-        var migrated = Flyway.configure().dataSource(jdbc.getDataSource()).schemas(schema).load().migrate();
+        var migrated = Flyway.configure().dataSource(jdbc.getDataSource()).schemas(schema).target("5").load().migrate();
         assertEquals(1, migrated.migrationsExecuted);
 
         UUID hostId = UUID.fromString(host().substring("/hosts/".length()));
@@ -135,7 +135,7 @@ class AgentLifecycleIT {
 
     @Test
     void enrollHeartbeatRevokeAndReconnectSameRecord() throws Exception {
-        assertEquals(5, jdbc.queryForObject("select count(*) from flyway_schema_history where success", Integer.class));
+        assertEquals(6, jdbc.queryForObject("select count(*) from flyway_schema_history where success", Integer.class));
         String server = server(host(), "mc-one");
         var pending = result(call("GET", server + "/agent", owner, null), 200);
         assertEquals("PENDING", pending.path("status").asString());
@@ -451,6 +451,156 @@ class AgentLifecycleIT {
         assertEquals(second.path("agentId").asString(),
                 result(call("GET", current, owner, null), 200).path("activeSourceAgentId").asString());
         assertEquals("RUNNING", result(call("GET", b + "/metrics/current", owner, null), 200).path("runtimeStatus").asString());
+    }
+
+    @Test
+    void acceptsSystemdMetricsAndUsesExistingStateAndConfigRules() throws Exception {
+        String host = host();
+        String selector = "gamepulse@survival.service";
+        var runtime = Map.of("unitName", selector);
+        String server = "/game-servers/" + result(call("POST", host + "/game-servers", owner,
+                Map.of("name", "Systemd fixture", "gameType", "GENERIC", "monitoringConfig",
+                        Map.of("runtimeType", "SYSTEMD", "runtimeConfig", runtime))), 201).path("id").asString();
+        var enrolled = result(enroll(issue(server), MACHINE), 200);
+        String token = enrolled.path("agentToken").asString();
+        var config = result(call("GET", AGENT_API + "/config", token, null), 200);
+        assertEquals("SYSTEMD", config.path("runtimeType").asString());
+        assertEquals(selector, config.path("runtimeConfig").path("unitName").asString());
+        var before = result(call("GET", server + "/agent", owner, null), 200).path("lastSeenAt");
+
+        Instant initial = clock.instant().plusSeconds(1);
+        clock.advance(1);
+        var running = new java.util.HashMap<>(packet(1, initial, 12.5));
+        running.put("runtimeMetrics", Map.of("cpuUsage", 1.25, "memoryUsedBytes", 8192));
+        result(sendMetrics(token, running), 200);
+        assertEquals(before, result(call("GET", server + "/agent", owner, null), 200).path("lastSeenAt"));
+        var current = result(call("GET", server + "/metrics/current", owner, null), 200);
+        assertEquals("RUNNING", current.path("runtimeStatus").asString());
+        assertEquals("NOT_APPLICABLE", current.path("gameInterfaceStatus").asString());
+        assertEquals(1.25, current.path("metrics").get(0).path("value").asDouble());
+        assertEquals(8192, current.path("metrics").get(1).path("value").asInt());
+        assertEquals(enrolled.path("agentId"), result(call("GET", host + "/metrics/current", owner, null), 200)
+                .path("activeSourceAgentId"));
+
+        clock.advance(5);
+        result(sendMetrics(token, Map.of("configVersion", 1, "collectedAt", clock.instant().toString(),
+                "runtimeStatus", "STOPPED", "gameInterfaceStatus", "NOT_APPLICABLE")), 200);
+        var stopped = result(call("GET", server + "/metrics/current", owner, null), 200);
+        assertEquals("STOPPED", stopped.path("runtimeStatus").asString());
+        assertTrue(stopped.path("metrics").get(0).path("value").isNull());
+        assertTrue(stopped.path("metrics").get(1).path("value").isNull());
+        assertStatus(server, "ONLINE");
+        var history = result(call("GET", server + "/metrics/history?metricType=MEMORY_USED_BYTES&from="
+                + initial + "&to=" + clock.instant(), owner, null), 200);
+        assertEquals(1, history.path("points").size());
+        assertEquals(8192, history.path("points").get(0).path("value").asInt());
+
+        result(call("PUT", server + "/config", owner, Map.of("expectedVersion", 1, "intervalSeconds", 15,
+                "monitoringEnabled", false, "runtimeType", "SYSTEMD", "runtimeConfig", runtime)), 200);
+        problem(sendMetrics(token, running), 409, "MONITORING_PAUSED");
+        result(control(token, 2), 200);
+        result(call("PUT", server + "/config", owner, Map.of("expectedVersion", 2, "intervalSeconds", 15,
+                "monitoringEnabled", true, "runtimeType", "SYSTEMD", "runtimeConfig", runtime)), 200);
+        problem(sendMetrics(token, running), 409, "CONFIG_VERSION_MISMATCH");
+        clock.advance(5);
+        result(sendMetrics(token, packet(3, clock.instant(), 20)), 200);
+        assertEquals("RUNNING", result(call("GET", server + "/metrics/current", owner, null), 200)
+                .path("runtimeStatus").asString());
+    }
+
+    @Test
+    void migratesLegacyMinecraftConfiguration() {
+        String schema = "gp007_upgrade";
+        Flyway.configure().dataSource(jdbc.getDataSource()).schemas(schema).target("5").load().migrate();
+        UUID id = UUID.randomUUID();
+        jdbc.update("insert into gp007_upgrade.app_user values (?, 'legacy@example.test', 'Fixture', 'unused', now())", id);
+        jdbc.update("insert into gp007_upgrade.host (id, owner_id, name, created_at) values (?, ?, 'Host', now())", id, id);
+        jdbc.update("""
+                insert into gp007_upgrade.game_server
+                (id, host_id, name, game_type, runtime_type, normalized_selector, created_at)
+                values (?, ?, 'Paper', 'MINECRAFT', 'DOCKER', 'paper', now())
+                """, id, id);
+        jdbc.update("""
+                insert into gp007_upgrade.monitoring_config
+                (game_server_id, version, interval_seconds, monitoring_enabled, game_address, game_port,
+                 rcon_enabled, rcon_port, updated_at)
+                values (?, 2, 5, true, '::1', 25565, true, 25575, now())
+                """, id);
+        assertEquals(1, Flyway.configure().dataSource(jdbc.getDataSource()).schemas(schema).load()
+                .migrate().migrationsExecuted);
+        assertEquals(Map.of("game_address", "::1", "game_port", 25565, "rcon_enabled", true, "rcon_port", 25575),
+                jdbc.queryForMap("select game_address, game_port, rcon_enabled, rcon_port "
+                        + "from gp007_upgrade.monitoring_config where game_server_id = ?", id));
+        assertThrows(org.springframework.dao.DataIntegrityViolationException.class, () -> jdbc.update(
+                "insert into gp007_upgrade.metric_series (host_id, metric_type) values (?, 'PLAYERS_ONLINE')", id));
+    }
+
+    @Test
+    void keepsMinecraftObservationsIndependentAndPreservesHistory() throws Exception {
+        String host = host();
+        var game = Map.of("address", "127.0.0.1", "port", 25565);
+        String server = "/game-servers/" + result(call("POST", host + "/game-servers", owner, Map.of(
+                "name", "Paper", "gameType", "MINECRAFT", "monitoringConfig", Map.of(
+                        "runtimeType", "DOCKER", "runtimeConfig", Map.of("containerName", "paper"),
+                        "gameConfig", game))), 201).path("id").asString();
+        String token = result(enroll(issue(server), MACHINE), 200).path("agentToken").asString();
+        assertEquals(game.size(), result(call("GET", AGENT_API + "/config", token, null), 200).path("gameConfig").size());
+        String current = server + "/metrics/current";
+        Instant start = clock.instant();
+        var first = new java.util.HashMap<>(packet(1, start, 12));
+        first.put("runtimeStatus", "UNKNOWN");
+        first.put("gameInterfaceStatus", "AVAILABLE");
+        first.put("gameMetrics", Map.of("playersOnline", 0, "playersMax", 5));
+        result(sendMetrics(token, first), 200);
+        var values = result(call("GET", current, owner, null), 200);
+        assertEquals("UNKNOWN", values.path("runtimeStatus").asString());
+        assertEquals("AVAILABLE", values.path("gameInterfaceStatus").asString());
+        assertEquals(0, metricValue(values, "PLAYERS_ONLINE").asInt());
+        assertEquals(5, metricValue(values, "PLAYERS_MAX").asInt());
+
+        clock.advance(1);
+        var second = new java.util.HashMap<>(packet(1, clock.instant(), 13));
+        second.put("gameInterfaceStatus", "AVAILABLE");
+        second.put("gameMetrics", Map.of("playersOnline", 1));
+        result(sendMetrics(token, second), 200);
+        values = result(call("GET", current, owner, null), 200);
+        assertEquals(1, metricValue(values, "PLAYERS_ONLINE").asInt());
+        assertTrue(metricValue(values, "PLAYERS_MAX").isNull());
+
+        clock.advance(1);
+        var unavailable = new java.util.HashMap<>(packet(1, clock.instant(), 14));
+        unavailable.put("gameInterfaceStatus", "UNAVAILABLE");
+        unavailable.put("gameMetrics", Map.of("playersOnline", 0));
+        problem(sendMetrics(token, unavailable), 400, "INVALID_REQUEST");
+        unavailable.remove("gameMetrics");
+        result(sendMetrics(token, unavailable), 200);
+        values = result(call("GET", current, owner, null), 200);
+        assertEquals("RUNNING", values.path("runtimeStatus").asString());
+        assertEquals("UNAVAILABLE", values.path("gameInterfaceStatus").asString());
+        assertEquals(1024, metricValue(values, "MEMORY_USED_BYTES").asInt());
+        assertTrue(metricValue(values, "PLAYERS_ONLINE").isNull());
+        var history = result(call("GET", server + "/metrics/history?metricType=PLAYERS_ONLINE&from="
+                + start + "&to=" + clock.instant(), owner, null), 200).path("points");
+        assertEquals(2, history.size());
+        assertEquals(0, history.get(0).path("value").asInt());
+        assertEquals(1, history.get(1).path("value").asInt());
+
+        var changed = new java.util.HashMap<>(update(1, "paper", true));
+        changed.put("gameConfig", Map.of("address", "::1", "port", 25565));
+        result(call("PUT", server + "/config", owner, changed), 200);
+        values = result(call("GET", current, owner, null), 200);
+        assertEquals("UNKNOWN", values.path("gameInterfaceStatus").asString());
+        assertTrue(metricValue(values, "PLAYERS_ONLINE").isNull());
+        problem(sendMetrics(token, first), 409, "CONFIG_VERSION_MISMATCH");
+    }
+
+    private static JsonNode metricValue(JsonNode current, String type) {
+        for (var metric : current.path("metrics")) {
+            if (type.equals(metric.path("metricType").asString())) {
+                return metric.path("value");
+            }
+        }
+        throw new AssertionError("Missing metric " + type);
     }
 
     private static UUID id(String path) {

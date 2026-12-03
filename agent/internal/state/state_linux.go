@@ -76,8 +76,28 @@ func (d *Directory) Load() (State, error) {
 	}
 	decoder := json.NewDecoder(io.LimitReader(file, 64<<10))
 	decoder.DisallowUnknownFields()
-	if decoder.Decode(&result) != nil || decoder.Decode(new(any)) != io.EOF {
+	// Retired settings are accepted only in existing local state files.
+	type cachedGame struct {
+		config.Minecraft
+		LegacyRCONEnabled json.RawMessage `json:"rconEnabled"`
+		LegacyRCONPort    json.RawMessage `json:"rconPort"`
+	}
+	type cachedConfig struct {
+		config.Config
+		Game *cachedGame `json:"gameConfig"`
+	}
+	cached := struct {
+		*State
+		Config *cachedConfig `json:"config"`
+	}{State: &result}
+	if decoder.Decode(&cached) != nil || decoder.Decode(new(any)) != io.EOF {
 		return State{}, errors.New("invalid local agent state")
+	}
+	if cached.Config != nil {
+		result.Config = &cached.Config.Config
+		if cached.Config.Game != nil {
+			result.Config.GameConfig = &cached.Config.Game.Minecraft
+		}
 	}
 	if err := validate(result); err != nil {
 		return State{}, err

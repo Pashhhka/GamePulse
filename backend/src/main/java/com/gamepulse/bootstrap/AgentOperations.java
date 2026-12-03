@@ -15,6 +15,7 @@ import com.gamepulse.inventory.application.Inventory.AgentTarget;
 import com.gamepulse.inventory.application.InventoryFailure;
 import com.gamepulse.inventory.domain.GameServer;
 import com.gamepulse.inventory.domain.RuntimeSelection;
+import com.gamepulse.monitoring.domain.Metrics.GameInterfaceStatus;
 import com.gamepulse.monitoring.domain.Metrics.Observation;
 import com.gamepulse.monitoring.domain.Metrics.Packet;
 import com.gamepulse.monitoring.domain.Metrics.Scope;
@@ -153,15 +154,28 @@ public class AgentOperations {
             }
             Instant recordedAt = packet.collectedAt();
             if (recordedAt.isBefore(receivedAt.minusSeconds(120)) || recordedAt.isAfter(receivedAt.plusSeconds(30))
-                    || server.gameType() != GameServer.GameType.GENERIC || server.runtime().type() != RuntimeSelection.Type.DOCKER) {
+                    || !matchesGameType(server.gameType(), packet)) {
                 throw new AgentFailure(INVALID_REQUEST);
             }
             Agent agent = locked.agent();
             persistHost(server.hostId(), agent, config, packet, receivedAt);
             metrics.append(Scope.RUNTIME, serverId, packet.runtime(), agent.id(), recordedAt, receivedAt, config.version());
-            metrics.observe(serverId, new Observation(recordedAt, receivedAt, config.version(), packet.runtimeStatus()));
+            if (!packet.game().isEmpty()) {
+                var previous = metrics.observation(serverId);
+                if (previous == null || !recordedAt.equals(previous.recordedAt())) {
+                    metrics.append(Scope.GAME, serverId, packet.game(), agent.id(), recordedAt, receivedAt, config.version());
+                }
+            }
+            metrics.observe(serverId, new Observation(recordedAt, receivedAt, config.version(),
+                    packet.runtimeStatus(), packet.gameInterfaceStatus()));
             return new MetricsAccepted(true, config.version(), true);
         });
+    }
+
+    private static boolean matchesGameType(GameServer.GameType gameType, Packet packet) {
+        var status = packet.gameInterfaceStatus();
+        return (gameType == GameServer.GameType.GENERIC) == (status == GameInterfaceStatus.NOT_APPLICABLE)
+                && (packet.game().isEmpty() || status == GameInterfaceStatus.AVAILABLE);
     }
 
     private void persistHost(UUID hostId, Agent agent, MonitoringConfig config, Packet packet, Instant receivedAt) {

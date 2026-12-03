@@ -1,0 +1,12 @@
+[Unit]
+Description=GamePulse systemd monitoring fixture
+
+[Service]
+Type=simple
+DynamicUser=yes
+ExecStart=/bin/sh /run/gamepulse-generic-fixture/workload.sh
+RuntimeDirectory=gamepulse-systemd-fixture
+CPUAccounting=yes
+MemoryAccounting=yes
+CPUQuota=20%
+MemoryMax=48M

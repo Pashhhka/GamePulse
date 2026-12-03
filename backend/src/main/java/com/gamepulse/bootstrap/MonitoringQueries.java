@@ -6,6 +6,7 @@ import com.gamepulse.inventory.application.Inventory;
 import com.gamepulse.inventory.application.InventoryFailure;
 import com.gamepulse.inventory.domain.GameServer.GameType;
 import com.gamepulse.monitoring.domain.Metrics.CurrentMetric;
+import com.gamepulse.monitoring.domain.Metrics.GameInterfaceStatus;
 import com.gamepulse.monitoring.domain.Metrics.History;
 import com.gamepulse.monitoring.domain.Metrics.HostCurrent;
 import com.gamepulse.monitoring.domain.Metrics.Point;
@@ -23,7 +24,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -73,26 +76,40 @@ public class MonitoringQueries {
     public RuntimeCurrent server(UUID owner, UUID serverId) {
         return snapshot.execute(tx -> {
             var server = inventory.server(owner, serverId);
+            boolean minecraft = server.gameType() == GameType.MINECRAFT;
             var provisioned = provisioning.read(serverId);
             var observation = metrics.observation(serverId);
             Instant now = clock.instant();
             RuntimeStatus status = RuntimeStatus.UNKNOWN;
-            Map<Type, Point> points = Map.of();
+            var gameStatus = minecraft ? GameInterfaceStatus.UNKNOWN : GameInterfaceStatus.NOT_APPLICABLE;
+            var points = new EnumMap<Type, Point>(Type.class);
             if (available(provisioned, now) && observation != null
                     && !observation.receivedAt().isBefore(provisioned.agent().registeredAt())
                     && observation.configVersion() == provisioned.config().version()
                     && SourceSelection.fresh(now, provisioned.config().intervalSeconds(),
                     observation.recordedAt(), observation.receivedAt())) {
                 status = observation.status();
-                if (status == RuntimeStatus.RUNNING) {
+                gameStatus = observation.gameInterfaceStatus();
+                boolean running = status == RuntimeStatus.RUNNING;
+                boolean gameAvailable = gameStatus == GameInterfaceStatus.AVAILABLE;
+                if (running || gameAvailable) {
                     Instant cutoff = now.minusSeconds(3L * provisioned.config().intervalSeconds());
-                    points = metrics.current(Scope.RUNTIME, serverId, provisioned.agent().id(),
+                    var latest = metrics.current(Scope.RUNTIME, serverId, provisioned.agent().id(),
                             provisioned.config().version(), cutoff, later(cutoff, provisioned.agent().registeredAt()));
+                    latest.forEach((type, point) -> {
+                        if ((running && type.supports(Scope.RUNTIME))
+                                || (gameAvailable && type.supports(Scope.GAME)
+                                && point.recordedAt().equals(observation.recordedAt()))) {
+                            points.put(type, point);
+                        }
+                    });
                 }
             }
-            String gameStatus = server.gameType() == GameType.GENERIC
-                    ? "NOT_APPLICABLE" : "UNKNOWN";
-            return new RuntimeCurrent(status, gameStatus, current(Scope.RUNTIME, points));
+            var result = new ArrayList<>(current(Scope.RUNTIME, points));
+            if (minecraft) {
+                result.addAll(current(Scope.GAME, points));
+            }
+            return new RuntimeCurrent(status, gameStatus, result);
         });
     }
 
@@ -101,17 +118,24 @@ public class MonitoringQueries {
             if (scope == Scope.HOST) {
                 inventory.host(owner, id);
             } else {
-                inventory.server(owner, id);
+                var server = inventory.server(owner, id);
+                if (server.gameType() == GameType.MINECRAFT && type.supports(Scope.GAME)) {
+                    return queryHistory(Scope.GAME, id, type, from, to);
+                }
             }
-            if (!type.supports(scope) || !from.isBefore(to) || Duration.between(from, to).compareTo(Duration.ofDays(7)) > 0) {
-                throw new InventoryFailure(INVALID_REQUEST);
-            }
-            var points = metrics.history(scope, id, type, from, to);
-            if (points.size() > HISTORY_LIMIT) {
-                throw new InventoryFailure(INVALID_REQUEST);
-            }
-            return new History(type, points);
+            return queryHistory(scope, id, type, from, to);
         });
+    }
+
+    private History queryHistory(Scope scope, UUID id, Type type, Instant from, Instant to) {
+        if (!type.supports(scope) || !from.isBefore(to) || Duration.between(from, to).compareTo(Duration.ofDays(7)) > 0) {
+            throw new InventoryFailure(INVALID_REQUEST);
+        }
+        var points = metrics.history(scope, id, type, from, to);
+        if (points.size() > HISTORY_LIMIT) {
+            throw new InventoryFailure(INVALID_REQUEST);
+        }
+        return new History(type, points);
     }
 
     private static List<CurrentMetric> current(Scope scope, Map<Type, Point> points) {

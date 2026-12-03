@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: GamePulse API
   version: 0.0.1
-  description: Проверка состояния Backend, регистрация и аутентификация пользователей.
+  description: API GamePulse для инвентаря, управления агентами и мониторинга игровых серверов.
 paths:
   /actuator/health:
     get:
@@ -528,7 +528,7 @@ paths:
         - name: metricType
           in: query
           required: true
-          schema: { $ref: '#/components/schemas/RuntimeMetricType' }
+          schema: { $ref: '#/components/schemas/ServerMetricType' }
         - { name: from, in: query, required: true, schema: { type: string, format: date-time } }
         - { name: to, in: query, required: true, schema: { type: string, format: date-time } }
       responses:
@@ -581,9 +581,21 @@ components:
     HostMetricType:
       type: string
       enum: [CPU_USAGE, MEMORY_USED_BYTES, MEMORY_TOTAL_BYTES, DISK_USED_BYTES, DISK_TOTAL_BYTES]
-    RuntimeMetricType:
+    ServerMetricType:
       type: string
-      enum: [CPU_USAGE, MEMORY_USED_BYTES]
+      enum: [CPU_USAGE, MEMORY_USED_BYTES, PLAYERS_ONLINE, PLAYERS_MAX]
+      description: Метрики игроков доступны для Minecraft.
+    MetricType:
+      anyOf:
+        - $ref: '#/components/schemas/HostMetricType'
+        - $ref: '#/components/schemas/ServerMetricType'
+    GameInterfaceStatus:
+      type: string
+      enum: [NOT_APPLICABLE, UNKNOWN, AVAILABLE, UNAVAILABLE]
+    PlayerCount:
+      type: integer
+      minimum: 0
+      maximum: 2147483647
     MetricCpu:
       type: number
       minimum: 0
@@ -620,9 +632,15 @@ components:
           properties:
             cpuUsage: { $ref: '#/components/schemas/MetricCpu' }
             memoryUsedBytes: { $ref: '#/components/schemas/MetricBytes' }
-        gameMetrics: { type: object, maxProperties: 0 }
+        gameMetrics:
+          type: object
+          additionalProperties: false
+          description: Только для Minecraft при AVAILABLE. Пропущенный показатель отсутствует в пакете.
+          properties:
+            playersOnline: { $ref: '#/components/schemas/PlayerCount' }
+            playersMax: { $ref: '#/components/schemas/PlayerCount' }
         runtimeStatus: { $ref: '#/components/schemas/RuntimeStatus' }
-        gameInterfaceStatus: { type: string, const: NOT_APPLICABLE }
+        gameInterfaceStatus: { $ref: '#/components/schemas/GameInterfaceStatus' }
     MetricsAccepted:
       type: object
       required: [accepted, desiredConfigVersion, monitoringEnabled]
@@ -640,7 +658,7 @@ components:
       type: object
       required: [metricType, value, recordedAt]
       properties:
-        metricType: { $ref: '#/components/schemas/HostMetricType' }
+        metricType: { $ref: '#/components/schemas/MetricType' }
         value: { type: [number, 'null'] }
         recordedAt: { type: [string, 'null'], format: date-time }
     HostMetricCurrent:
@@ -659,7 +677,7 @@ components:
       required: [runtimeStatus, gameInterfaceStatus, metrics]
       properties:
         runtimeStatus: { $ref: '#/components/schemas/RuntimeStatus' }
-        gameInterfaceStatus: { type: string, enum: [NOT_APPLICABLE, UNKNOWN] }
+        gameInterfaceStatus: { $ref: '#/components/schemas/GameInterfaceStatus' }
         metrics:
           type: array
           items: { $ref: '#/components/schemas/CurrentMetric' }
@@ -667,7 +685,7 @@ components:
       type: object
       required: [metricType, points]
       properties:
-        metricType: { $ref: '#/components/schemas/HostMetricType' }
+        metricType: { $ref: '#/components/schemas/MetricType' }
         points:
           type: array
           maxItems: 121000
@@ -787,19 +805,6 @@ components:
       properties:
         address: { type: string, enum: ['127.0.0.1', '::1'] }
         port: { type: integer, minimum: 1, maximum: 65535 }
-        rconEnabled: { type: boolean, default: false }
-        rconPort: { type: [integer, 'null'], minimum: 1, maximum: 65535 }
-      if:
-        required: [rconEnabled]
-        properties:
-          rconEnabled: { const: true }
-      then:
-        required: [rconPort]
-        properties:
-          rconPort: { type: integer }
-      else:
-        properties:
-          rconPort: { type: 'null' }
     InitialMonitoringConfig:
       type: object
       additionalProperties: false
