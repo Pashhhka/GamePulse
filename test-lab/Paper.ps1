@@ -39,6 +39,9 @@ function Get-TestLabPath {
 }
 
 if ($Action -eq 'Start') {
+    if ($Runtime -eq 'Systemd') {
+        Invoke-TestLab gamepulse @('/usr/bin/java', '-version')
+    }
     if (!(Test-Path -LiteralPath $jar)) {
         New-Item -ItemType Directory -Path $paperHome -Force | Out-Null
         $url = 'https://fill-data.papermc.io/v1/objects/5ffef465eeeb5f2a3c23a24419d97c51afd7dbb4923ff42df9a3f58bba1ccfba/paper-1.21.11-132.jar'
@@ -62,10 +65,13 @@ if ($Runtime -eq 'Systemd') {
                 & wsl.exe -d GamePulse-TestLab -u gamepulse --cd $systemdData --exec sh -c 'echo eula=true > eula.txt'
                 if ($LASTEXITCODE -ne 0) { throw 'Could not save the accepted Minecraft EULA.' }
             }
-            Invoke-TestLab gamepulse @('grep', '-qx', 'eula=true', "$systemdData/eula.txt")
+            & wsl.exe -d GamePulse-TestLab -u gamepulse --exec grep -qsx 'eula=true' "$systemdData/eula.txt"
+            if ($LASTEXITCODE -ne 0) { throw 'Accept the Minecraft EULA with -AcceptEula before starting Paper.' }
             Invoke-TestLab gamepulse @('install', '-m', '0644', (Get-TestLabPath $jar), "$systemdData/paper.jar")
-            $settings = ($properties + 'server-ip=127.0.0.1') -join "`n"
-            Invoke-TestLab gamepulse @('sh', '-c', 'test -e "$1/server.properties" || printf "%s\n" "$2" > "$1/server.properties"', 'sh', $systemdData, $settings)
+            $settings = (($properties + 'server-ip=127.0.0.1') -join "`n") + "`n"
+            $encoded = [Convert]::ToBase64String([Text.Encoding]::ASCII.GetBytes($settings))
+            & wsl.exe -d GamePulse-TestLab -u gamepulse --cd $systemdData --exec sh -c 'set -eC; if test ! -e server.properties; then echo $1 | base64 -d > server.properties; fi' sh $encoded
+            if ($LASTEXITCODE -ne 0) { throw 'Could not initialize Paper server.properties.' }
             $source = Get-TestLabPath (Join-Path $PSScriptRoot "systemd/$unit")
             Invoke-TestLab root @('install', '-m', '0644', $source, $unitPath)
             Invoke-TestLab root @('systemctl', 'daemon-reload')

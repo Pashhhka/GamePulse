@@ -1,6 +1,6 @@
 param(
     [Parameter(Mandatory, Position = 0)]
-    [ValidateSet('UpdateAgent', 'Start', 'Check', 'Clean')]
+    [ValidateSet('UpdateAgent', 'Check', 'StartGeneric', 'StatusGeneric', 'CleanGeneric')]
     [string]$Action
 )
 
@@ -10,7 +10,7 @@ $account = 'gamepulse'
 $agent = '/home/gamepulse/.local/bin/gamepulse-agent'
 $unit = 'gamepulse-systemd-fixture.service'
 $unitPath = "/run/systemd/system/$unit"
-$workloadDir = '/run/gamepulse-test-lab-gp006'
+$workloadDir = '/run/gamepulse-generic-fixture'
 $workload = "$workloadDir/workload.sh"
 
 function Invoke-TestLab {
@@ -47,7 +47,7 @@ switch ($Action) {
         Invoke-TestLab $account @('mv', '-f', '--', $target, $agent)
         Invoke-TestLab $account @($agent, '--version')
     }
-    'Start' {
+    'StartGeneric' {
         Assert-FixtureOwner
         $fixture = Get-LinuxPath (Join-Path $PSScriptRoot 'systemd')
         Invoke-TestLab root @('install', '-D', '-m', '0755', "$fixture/workload.sh", $workload)
@@ -66,21 +66,23 @@ switch ($Action) {
         if ($who -ne $account -or $pid1 -ne 'systemd' -or $cgroups -ne 'cgroup2fs') {
             throw "Unexpected environment: user=$who, PID 1=$pid1, cgroups=$cgroups."
         }
-        Assert-FixtureOwner
-        $state = (Invoke-TestLab $account @('systemctl', 'is-active', $unit)).Trim()
         $health = Invoke-TestLab $account @('curl', '-fsS', '--max-time', '5', 'http://127.0.0.1:8080/actuator/health') | ConvertFrom-Json
         if ($health.status -ne 'UP') { throw 'Backend health is not UP.' }
         Invoke-TestLab $account @($agent, '--version')
-        Write-Output "Ready: $who, $pid1, $cgroups, $unit $state, Backend UP"
+        Write-Output "Ready: $who, $pid1, $cgroups, Backend UP"
     }
-    'Clean' {
+    'StatusGeneric' {
+        Assert-FixtureOwner
+        Invoke-TestLab $account @('systemctl', 'status', $unit, '--no-pager', '--lines=8')
+    }
+    'CleanGeneric' {
         Assert-FixtureOwner
         $path = (Invoke-TestLab $account @('systemctl', 'show', $unit, '-p', 'FragmentPath', '--value')).Trim()
         if ($path -eq $unitPath) {
             Invoke-TestLab root @('systemctl', 'stop', $unit)
         }
         Invoke-TestLab root @('rm', '-f', '--', $unitPath, $workload)
-        Invoke-TestLab root @('sh', '-c', 'if test -d "$1"; then rmdir -- "$1"; fi', 'sh', $workloadDir)
+        Invoke-TestLab root @('sh', '-c', 'if test -d $1; then rmdir -- $1; fi', 'sh', $workloadDir)
         Invoke-TestLab root @('systemctl', 'daemon-reload')
     }
 }
