@@ -2,6 +2,7 @@ package monitoring
 
 import (
 	"context"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -156,3 +157,50 @@ func settings(version, interval int, enabled bool, name string) config.Config {
 }
 
 func quietLog() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
+
+func TestMinecraftFailurePreservesInfrastructureAndCanceledVersionIsNotSent(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		live := config.NewLive(ctx)
+		sent := make(chan metrics.Packet, 1)
+		started := make(chan struct{})
+		done := make(chan error, 1)
+		go func() {
+			done <- run(ctx, live, func(_ context.Context, packet metrics.Packet) error {
+				sent <- packet
+				return nil
+			}, func(cfg config.Config) collectFunc {
+				return collectWithGame(func(_ context.Context, _ string, packet *metrics.Packet) {
+					memory := uint64(4096)
+					packet.Runtime.MemoryUsedBytes = &memory
+					packet.RuntimeStatus = metrics.Running
+				}, func(work context.Context) (*metrics.Game, metrics.GameStatus, error) {
+					if cfg.Version == 1 {
+						close(started)
+						<-work.Done()
+						return nil, metrics.GameUnknown, work.Err()
+					}
+					return nil, metrics.GameUnavailable, errors.New("fixture offline")
+				}, quietLog())
+			}, quietLog())
+		}()
+		cfg := settings(1, 5, true, "paper")
+		cfg.GameType = "MINECRAFT"
+		cfg.GameConfig = &config.Minecraft{Address: "127.0.0.1", Port: 25565}
+		live.Apply(cfg)
+		<-started
+		cfg.Version = 2
+		live.Apply(cfg)
+		packet := <-sent
+		if packet.ConfigVersion != 2 || packet.GameInterfaceStatus != metrics.GameUnavailable ||
+			packet.Game != nil || packet.RuntimeStatus != metrics.Running ||
+			packet.Runtime.MemoryUsedBytes == nil || *packet.Runtime.MemoryUsedBytes != 4096 {
+			t.Fatalf("incorrect packet after version change: %+v", packet)
+		}
+		cancel()
+		if err := <-done; err != nil {
+			t.Fatal(err)
+		}
+	})
+}

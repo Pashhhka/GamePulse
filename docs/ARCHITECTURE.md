@@ -14,7 +14,7 @@ Backend --> PostgreSQL (shared DataSource)
 Agent --> Linux / Docker Engine / systemd / Minecraft local interface
 ```
 
-Стек Backend: Spring MVC, Security, Bean Validation, Jackson; Spring Data JPA/Hibernate; Spring JDBC/JdbcTemplate; HikariCP; PostgreSQL JDBC; Flyway; SLF4J/Logback. Go: net/http, encoding/json, context, time, log/slog, Go Modules, gopsutil, Docker Engine API через Unix-сокет. Механизм systemd и библиотеки Minecraft SLP/RCON уточняются в GP-006 и GP-007. API: OpenAPI, springdoc-openapi, Swagger UI; JWT пользователей, opaque tokens агентов. Тесты: JUnit, Mockito, Spring Boot Test, MockMvc, Testcontainers, Go testing/httptest, JMeter. Docker Compose для Backend и PostgreSQL, отдельные процессы агента, Git/GitHub.
+Стек Backend: Spring MVC, Security, Bean Validation, Jackson; Spring Data JPA/Hibernate; Spring JDBC/JdbcTemplate; HikariCP; PostgreSQL JDBC; Flyway; SLF4J/Logback. Go: net/http, encoding/json, context, time, log/slog, Go Modules, gopsutil, Docker Engine API через Unix-сокет. Сборщик systemd читает D-Bus и cgroup v2. Игровой адаптер Minecraft выполняет SLP по loopback средствами стандартной библиотеки Go и работает независимо от runtime. API: OpenAPI, springdoc-openapi, Swagger UI; JWT пользователей, opaque tokens агентов. Тесты: JUnit, Mockito, Spring Boot Test, MockMvc, Testcontainers, Go testing/httptest, JMeter. Docker Compose для Backend и PostgreSQL, отдельные процессы агента, Git/GitHub.
 
 Согласованные маршруты в docs/api/CONTRACTS.md; docs/api/openapi.yaml создается поэтапно перед реализацией соответствующих endpoints. Пример взаимодействия: enrollment → индивидуальный токен → config → сбор/передача → периодический control → применение новой версии. Состояние соединения не зависит от успешности сбора.
 

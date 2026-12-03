@@ -11,6 +11,7 @@ import (
 	"github.com/Pashhhka/GamePulse/agent/internal/client"
 	"github.com/Pashhhka/GamePulse/agent/internal/collector/docker"
 	"github.com/Pashhhka/GamePulse/agent/internal/collector/host"
+	"github.com/Pashhhka/GamePulse/agent/internal/collector/minecraft"
 	"github.com/Pashhhka/GamePulse/agent/internal/collector/systemd"
 	"github.com/Pashhhka/GamePulse/agent/internal/config"
 	"github.com/Pashhhka/GamePulse/agent/internal/metrics"
@@ -26,11 +27,43 @@ func Run(ctx context.Context, live *config.Live, backend *client.Client, token s
 	return run(ctx, live, func(work context.Context, packet metrics.Packet) error {
 		return backend.SendMetrics(work, token, packet)
 	}, func(settings config.Config) collectFunc {
+		var runtime runtimeCollector
 		if settings.RuntimeType == "SYSTEMD" {
-			return collectMetrics(host.New().Collect, systemd.New(), settings.RuntimeType, log)
+			runtime = systemd.New()
+		} else {
+			runtime = docker.New()
 		}
-		return collectMetrics(host.New().Collect, docker.New(), settings.RuntimeType, log)
+		infrastructure := collectMetrics(host.New().Collect, runtime, settings.RuntimeType, log)
+		if settings.GameType == "MINECRAFT" {
+			game := *settings.GameConfig
+			return collectWithGame(infrastructure, func(work context.Context) (*metrics.Game, metrics.GameStatus, error) {
+				return minecraft.Collect(work, game)
+			}, log)
+		}
+		return infrastructure
 	}, log)
+}
+
+type gameCollectFunc func(context.Context) (*metrics.Game, metrics.GameStatus, error)
+
+func collectWithGame(infrastructure collectFunc, game gameCollectFunc, log *slog.Logger) collectFunc {
+	return func(ctx context.Context, name string, packet *metrics.Packet) {
+		var values *metrics.Game
+		var status metrics.GameStatus
+		ready := make(chan struct{})
+		go func() {
+			defer close(ready)
+			var err error
+			values, status, err = game(ctx)
+			if err != nil {
+				log.Debug("Minecraft status unavailable", "reason", err)
+			}
+		}()
+
+		infrastructure(ctx, name, packet)
+		<-ready
+		packet.Game, packet.GameInterfaceStatus = values, status
+	}
 }
 
 func collectMetrics(collectHost func(context.Context) (metrics.Host, []error), runtime runtimeCollector,
@@ -82,7 +115,7 @@ func monitor(work context.Context, live *config.Live, settings config.Config, se
 		start := time.Now()
 		packet := metrics.Packet{
 			ConfigVersion: settings.Version, CollectedAt: start.UTC().Truncate(time.Microsecond),
-			RuntimeStatus: metrics.Unknown, GameInterfaceStatus: "NOT_APPLICABLE",
+			RuntimeStatus: metrics.Unknown, GameInterfaceStatus: metrics.GameNotApplicable,
 		}
 		collect(work, selector, &packet)
 		if work.Err() != nil {

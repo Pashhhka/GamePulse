@@ -12,10 +12,8 @@ var (
 )
 
 type Minecraft struct {
-	Address     string `json:"address"`
-	Port        int    `json:"port"`
-	RCONEnabled bool   `json:"rconEnabled"`
-	RCONPort    *int   `json:"rconPort"`
+	Address string `json:"address"`
+	Port    int    `json:"port"`
 }
 
 type Config struct {
@@ -56,8 +54,7 @@ func (c Config) Validate() error {
 	case "MINECRAFT":
 		g := c.GameConfig
 		if g == nil || (g.Address != "127.0.0.1" && g.Address != "::1") ||
-			!port(g.Port) || g.RCONEnabled != (g.RCONPort != nil) ||
-			(g.RCONPort != nil && !port(*g.RCONPort)) {
+			!port(g.Port) {
 			return errors.New("invalid Minecraft settings")
 		}
 	default:
