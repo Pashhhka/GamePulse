@@ -176,8 +176,7 @@ class AgentController {
         return new ConfigView(server.gameType().name(), config.version(), config.intervalSeconds(),
                 config.monitoringEnabled(), runtime.type().name(),
                 Map.of(runtime.type() == Type.DOCKER ? "containerName" : "unitName", runtime.selector()),
-                game == null ? null : new InventoryViews.MinecraftView(game.address(), game.port(),
-                        game.rconEnabled(), game.rconPort()), config.updatedAt());
+                game == null ? null : new InventoryViews.MinecraftView(game.address(), game.port()), config.updatedAt());
     }
 
     record AgentView(UUID id, Agent.Status status, String agentVersion, Instant registeredAt, Instant lastSeenAt,

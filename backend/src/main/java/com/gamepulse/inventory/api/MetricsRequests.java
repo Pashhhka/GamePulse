@@ -2,6 +2,7 @@ package com.gamepulse.inventory.api;
 
 import com.gamepulse.inventory.application.InventoryFailure;
 import com.gamepulse.monitoring.domain.Metrics;
+import com.gamepulse.monitoring.domain.Metrics.GameInterfaceStatus;
 import com.gamepulse.monitoring.domain.Metrics.Packet;
 import com.gamepulse.monitoring.domain.Metrics.RuntimeStatus;
 import com.gamepulse.monitoring.domain.Metrics.Scope;
@@ -23,11 +24,8 @@ final class MetricsRequests {
     static Packet packet(JsonNode body) {
         fields(body, "configVersion", "collectedAt", "hostMetrics", "runtimeMetrics",
                 "gameMetrics", "runtimeStatus", "gameInterfaceStatus");
-        if (body.has("gameMetrics")) {
-            fields(body.get("gameMetrics"));
-        }
         int version = integer(body.get("configVersion"));
-        if (version < 1 || !"NOT_APPLICABLE".equals(text(body, "gameInterfaceStatus", true))) {
+        if (version < 1) {
             throw new InventoryFailure(INVALID_REQUEST);
         }
         var host = values(body.get("hostMetrics"), Scope.HOST);
@@ -35,7 +33,9 @@ final class MetricsRequests {
         requireOrdered(host, Type.DISK_USED_BYTES, Type.DISK_TOTAL_BYTES);
         return new Packet(version, instant(text(body, "collectedAt", true)), host,
                 values(body.get("runtimeMetrics"), Scope.RUNTIME),
-                enumValue(RuntimeStatus.class, text(body, "runtimeStatus", true)));
+                values(body.get("gameMetrics"), Scope.GAME),
+                enumValue(RuntimeStatus.class, text(body, "runtimeStatus", true)),
+                enumValue(GameInterfaceStatus.class, text(body, "gameInterfaceStatus", true)));
     }
 
     static Instant instant(String value) {
@@ -64,7 +64,7 @@ final class MetricsRequests {
                     throw new InventoryFailure(INVALID_REQUEST);
                 }
             } else if (!node.isIntegralNumber() || !node.canConvertToLong() || node.asLong() < 0
-                    || node.asLong() > Metrics.MAX_BYTES) {
+                    || node.asLong() > (scope == Scope.GAME ? Integer.MAX_VALUE : Metrics.MAX_BYTES)) {
                 throw new InventoryFailure(INVALID_REQUEST);
             }
             result.put(type, node.asDouble());

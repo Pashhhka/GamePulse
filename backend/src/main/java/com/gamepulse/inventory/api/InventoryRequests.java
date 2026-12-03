@@ -80,14 +80,8 @@ final class InventoryRequests {
         if (config == null || config.isNull()) {
             return null;
         }
-        fields(config, "address", "port", "rconEnabled", "rconPort");
-        JsonNode rcon = config.get("rconEnabled");
-        if (rcon != null && !rcon.isBoolean()) {
-            throw new InventoryFailure(INVALID_REQUEST);
-        }
-        JsonNode rconPort = config.get("rconPort");
-        return new MinecraftInput(text(config, "address", true), integer(config.get("port")),
-                rcon != null && rcon.booleanValue(), rconPort == null || rconPort.isNull() ? null : integer(rconPort));
+        fields(config, "address", "port");
+        return new MinecraftInput(text(config, "address", true), integer(config.get("port")));
     }
 
     static int integer(JsonNode value) {

@@ -26,10 +26,6 @@ class MonitoringConfigEntity {
     private String address;
     @Column(name = "game_port")
     private Integer port;
-    @Column(name = "rcon_enabled")
-    private Boolean rconEnabled;
-    @Column(name = "rcon_port")
-    private Integer rconPort;
     @Column(name = "updated_at", nullable = false)
     private Instant updatedAt;
 
@@ -49,18 +45,14 @@ class MonitoringConfigEntity {
         if (config.gameConfig() != null) {
             address = config.gameConfig().address();
             port = config.gameConfig().port();
-            rconEnabled = config.gameConfig().rconEnabled();
-            rconPort = config.gameConfig().rconPort();
         } else {
             address = null;
             port = null;
-            rconEnabled = null;
-            rconPort = null;
         }
     }
 
     MonitoringConfig toDomain() {
-        MinecraftSettings game = address == null ? null : new MinecraftSettings(address, port, rconEnabled, rconPort);
+        MinecraftSettings game = address == null ? null : new MinecraftSettings(address, port);
         return new MonitoringConfig(gameServerId, version, intervalSeconds, monitoringEnabled, game, updatedAt);
     }
 }

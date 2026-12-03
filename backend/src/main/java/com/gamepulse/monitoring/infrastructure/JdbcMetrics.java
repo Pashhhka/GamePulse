@@ -1,5 +1,6 @@
 package com.gamepulse.monitoring.infrastructure;
 
+import com.gamepulse.monitoring.domain.Metrics.GameInterfaceStatus;
 import com.gamepulse.monitoring.domain.Metrics.Observation;
 import com.gamepulse.monitoring.domain.Metrics.Point;
 import com.gamepulse.monitoring.domain.Metrics.RuntimeStatus;
@@ -104,19 +105,22 @@ public class JdbcMetrics {
 
     public void observe(UUID serverId, Observation observation) {
         jdbc.update("""
-                INSERT INTO runtime_observation (game_server_id, recorded_at, received_at, config_version, status)
-                VALUES (?, ?, ?, ?, ?) ON CONFLICT (game_server_id) DO UPDATE SET
+                INSERT INTO runtime_observation (game_server_id, recorded_at, received_at, config_version, status, game_interface_status)
+                VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (game_server_id) DO UPDATE SET
                 recorded_at = excluded.recorded_at, received_at = excluded.received_at,
-                config_version = excluded.config_version, status = excluded.status
-                WHERE runtime_observation.recorded_at < excluded.recorded_at
+                config_version = excluded.config_version, status = excluded.status,
+                game_interface_status = excluded.game_interface_status
+                WHERE (runtime_observation.config_version, runtime_observation.recorded_at)
+                    < (excluded.config_version, excluded.recorded_at)
                 """, serverId, utc(observation.recordedAt()), utc(observation.receivedAt()),
-                observation.configVersion(), observation.status().name());
+                observation.configVersion(), observation.status().name(), observation.gameInterfaceStatus().name());
     }
 
     public Observation observation(UUID serverId) {
         return jdbc.query("SELECT * FROM runtime_observation WHERE game_server_id = ?",
                 rs -> rs.next() ? new Observation(instant(rs, "recorded_at"), instant(rs, "received_at"),
-                        rs.getInt("config_version"), RuntimeStatus.valueOf(rs.getString("status"))) : null, serverId);
+                        rs.getInt("config_version"), RuntimeStatus.valueOf(rs.getString("status")),
+                        GameInterfaceStatus.valueOf(rs.getString("game_interface_status"))) : null, serverId);
     }
 
     public Map<Type, Point> current(Scope scope, UUID owner, UUID source, int configVersion,

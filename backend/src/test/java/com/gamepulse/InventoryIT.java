@@ -177,7 +177,7 @@ class InventoryIT {
         var minecraft = Map.of("name", "Minecraft", "gameType", "MINECRAFT", "monitoringConfig",
                 Map.of("intervalSeconds", 60, "runtimeType", "SYSTEMD",
                         "runtimeConfig", Map.of("unitName", "minecraft@Survival.service"),
-                        "gameConfig", Map.of("address", "::1", "port", 25565, "rconEnabled", true, "rconPort", 25575)));
+                        "gameConfig", Map.of("address", "::1", "port", 25565)));
         assertEquals(201, send("POST", serversOf(host), owner, minecraft).statusCode());
         for (String invalid : List.of(
                 """
