@@ -1,0 +1,13 @@
+services:
+  paper:
+    image: eclipse-temurin:21.0.13.1_2-jre-noble
+    container_name: gamepulse-paper
+    working_dir: /data
+    command: ["java", "-Xms512M", "-Xmx1024M", "-jar", "/opt/paper.jar", "--nogui"]
+    ports:
+      - "127.0.0.1:25566:25565"
+    volumes:
+      - "${GAMEPULSE_PAPER_JAR:?set GAMEPULSE_PAPER_JAR}:/opt/paper.jar:ro"
+      - "${GAMEPULSE_PAPER_DOCKER_DATA:?set GAMEPULSE_PAPER_DOCKER_DATA}:/data"
+    mem_limit: 2200m
+    stop_grace_period: 45s
