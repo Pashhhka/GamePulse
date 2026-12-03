@@ -2,7 +2,7 @@ openapi: 3.1.0
 info:
   title: GamePulse API
   version: 0.0.1
-  description: Проверка состояния Backend, регистрация и аутентификация пользователей.
+  description: API GamePulse для инвентаря, управления агентами и мониторинга игровых серверов.
 paths:
   /actuator/health:
     get:

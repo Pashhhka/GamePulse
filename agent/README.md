@@ -1,73 +1,77 @@
-# GamePulse Agent
+# Установка и эксплуатация GamePulse Agent
 
-Агент запускается на Linux, отправляет heartbeat и метрики Generic и Minecraft с Docker или systemd в Backend и получает конфигурацию назначенного игрового сервера. Все соединения исходящие. Один бинарник можно запускать для нескольких серверов. У каждого экземпляра свой каталог данных, токен и конфигурация.
+Агент работает на Linux amd64. На сервере ему нужны исходящие подключения к Backend и права чтения источников метрик. Для systemd нужен доступ к системной D-Bus и cgroup v2. Для Docker агент обращается к `/var/run/docker.sock`. Доступ к этому сокету даёт широкие полномочия над Docker Engine. Проверки доступа и настройки наблюдаемого сервера приведены в [руководстве по runtime](../docs/guides/monitored-servers.md).
 
-## Подготовка
+## Вариант A. Готовый релизный бинарник
 
-Для локального запуска нужны Linux x86-64 или Ubuntu в WSL 2, запущенный [локальный Backend](../README.md#быстрый-старт) и доступный для чтения `/etc/machine-id`. Файл должен содержать ненулевой идентификатор из 32 строчных шестнадцатеричных символов. Агент передаёт производный идентификатор. При первом подключении Backend привязывает его к хосту.
+Этот путь применим, когда к нужной версии на [GitHub Releases](https://github.com/Pashhhka/GamePulse/releases) прикреплены **оба файла** `gamepulse-agent-linux-amd64` и `SHA256SUMS`. В текущем состоянии проекта готовые релизные бинарники не опубликованы. Если файлов нет, воспользуйтесь вариантом B.
 
-Запускайте агент от обычного пользователя. Для метрик контейнера нужен доступ к локальному Unix-сокету `/var/run/docker.sock` и Docker Engine API 1.41–1.53 (агент выбирает совместимую версию). Из той же учётной записи проверьте доступ командой `docker inspect --format '{{.State.Running}}' gamepulse-generic-a` для контейнера из [тестового окружения](../test-lab/README.md#generic-docker). Для работающего контейнера ожидается `true`. Доступ к сокету Docker даёт широкие полномочия над Docker Engine. При недоступном Docker агент продолжает управляющий обмен и отправляет доступные метрики Linux.
+Скачайте оба файла одного релиза и перейдите в каталог загрузки **в Linux**. Сверьте сумму:
 
-Для systemd агенту нужен доступ к системной D-Bus и счётчикам cgroup v2. Из той же учётной записи проверьте `systemctl show gamepulse-systemd-fixture.service -p ActiveState -p SubState -p CPUUsageNSec -p MemoryCurrent`. Для работающей [тестовой службы](../test-lab/README.md#generic-systemd) ожидаются `active`, `running` и числовые счётчики. Задайте в конфигурации `SYSTEMD` и точное имя `.service` в `unitName`. При частичном отказе передаются доступные показатели, состояние и метрики Linux. Полный сбор ресурсов проверяется для cgroup v2.
+```sh
+sha256sum --ignore-missing --check SHA256SUMS
+```
 
-Для Minecraft агент также обращается к SLP независимо от Docker или systemd. Адрес (`127.0.0.1` или `::1`) и порт получает из `gameConfig`. Соединение требует доступного локального игрового порта и включённого `enable-status` на сервере. При отказе SLP агент отправляет доступные инфраструктурные метрики. `0` игроков сохраняется как измеренное значение.
+В выводе должна быть строка `gamepulse-agent-linux-amd64: OK`. При несовпадении повторно скачайте оба файла для одной версии. Затем перейдите к установке. На целевой машине Go и исходники не требуются.
 
-## Сборка
+## Сборка из исходников
 
-В Linux или Ubuntu WSL откройте корень уже клонированного репозитория. Для сборки понадобится Go 1.27.4, доступный в `PATH`. При первой сборке Go загрузит зависимости через настроенный репозиторий модулей.
+Этот вариант выполняется **на машине сборки**, в Linux amd64 или Ubuntu WSL. Установите Git, `curl`, `tar` и `sha256sum` из пакетов вашего дистрибутива. Для текущей ревизии нужен Go **1.27.4**. В [официальном каталоге Go](https://go.dev/dl/#go1.27.4) возьмите архив `go1.27.4.linux-amd64.tar.gz` и его SHA-256. Пример однократной установки в домашний каталог без root:
 
-1. Перейдите в каталог агента.
+```sh
+cd "$HOME"
+curl -fLO https://go.dev/dl/go1.27.4.linux-amd64.tar.gz
+printf '%s  %s\n' 7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840 go1.27.4.linux-amd64.tar.gz | sha256sum -c -
+install -d "$HOME/.local/opt/go1.27.4"
+tar -xzf go1.27.4.linux-amd64.tar.gz -C "$HOME/.local/opt/go1.27.4"
+export PATH="$HOME/.local/opt/go1.27.4/go/bin:$PATH"
+go version
+```
 
-   ```sh
-   cd agent
-   ```
+Распаковывайте только после `OK`, в чистый каталог именно этой версии. Для следующих терминалов добавьте строку `export PATH=...` в `~/.profile` либо выполните её в каждом терминале сборки.
 
-2. Соберите бинарник.
+Клонируйте ту же ревизию, которую использует Backend. Из корня GamePulse выполните:
 
-   ```sh
-   sh build.sh
-   ```
+```sh
+cd agent
+sh build.sh
+./bin/gamepulse-agent --version
+cp bin/gamepulse-agent bin/gamepulse-agent-linux-amd64
+(cd bin && sha256sum gamepulse-agent-linux-amd64 > SHA256SUMS)
+```
 
-   Результат появится в `agent/bin/gamepulse-agent` относительно корня репозитория.
+Первой сборке требуется доступ к Go module proxy. Чистая ревизия выводит точный релизный тег или `dev+g<хеш>`, изменённая получает `.dirty`. Без Git выводится `dev+unknown`. Версия передаётся в heartbeat. Перенесите `agent/bin/gamepulse-agent-linux-amd64` и `agent/bin/SHA256SUMS` на целевой сервер доверенным способом, например через SCP, и проверьте SHA-256 уже на нём.
 
-3. Проверьте версию из каталога `agent`.
+## Установка
 
-   ```sh
-   ./bin/gamepulse-agent --version
-   ```
+На целевом Linux-сервере под пользователем агента, из каталога с проверенным файлом:
 
-   Сборка из чистой ревизии выводит `gamepulse-agent dev+g<хеш>` или точный релизный тег `vX.Y.Z`. Для изменённого рабочего дерева добавляется `.dirty`, без доступного Git выводится `dev+unknown`. Идентификатор отправляется в управляющем обмене как `agentVersion`. Для запуска готового файла Go SDK не требуется.
+```sh
+install -D -m 0755 gamepulse-agent-linux-amd64 "$HOME/.local/bin/gamepulse-agent"
+"$HOME/.local/bin/gamepulse-agent" --version
+```
+
+Для общесистемной установки администратор может выполнить `sudo install -m 0755 gamepulse-agent-linux-amd64 /usr/local/bin/gamepulse-agent`. В этом случае подставляйте `/usr/local/bin/gamepulse-agent` в команды ниже. Запускайте процесс от обычного пользователя с правами на выбранный источник метрик.
 
 ## Первоначальное подключение
 
-Выполняйте команды из каталога `agent` в Ubuntu WSL или Linux.
-
-1. Создайте приватный каталог данных в Linux. В WSL используйте Linux `$HOME`: каталог под `/mnt/c` не подойдёт.
-
-   ```sh
-   install -d -m 0700 "$HOME/.local/state/gamepulse/demo-server"
-   ```
-
-2. В Swagger создайте хост и игровой сервер и получите одноразовый токен по разделу [Первые действия в Swagger](../README.md#первые-действия-в-swagger). Если токен уже выдан, используйте его, пока он действителен. Выдача нового токена аннулирует предыдущий.
-
-3. Запустите одноразовое подключение.
+1. Создайте Host и GameServer нужного типа по [руководству наблюдаемых серверов](../docs/guides/monitored-servers.md). В Swagger выдайте одноразовый токен через `POST /api/v1/game-servers/{serverId}/agent/enrollment-token`. Он действует 15 минут. Новая выдача заменяет предыдущий токен.
+2. На целевом сервере создайте приватный каталог экземпляра и выполните подключение. Замените адрес на HTTPS origin вашего Backend, без `/api/v1`.
 
    ```sh
-   ./bin/gamepulse-agent enroll --backend http://127.0.0.1:8080 --allow-local-http --data-dir "$HOME/.local/state/gamepulse/demo-server"
+   data="$HOME/.local/state/gamepulse/demo-server"
+   install -d -m 0700 "$data"
+   "$HOME/.local/bin/gamepulse-agent" enroll --backend https://gamepulse.example.com --data-dir "$data"
    ```
 
-4. В приглашении `Enrollment token:` вставьте `enrollmentToken` и нажмите **Enter**. Ввод скрыт. Сообщение `enrollment completed and credentials saved` подтверждает, что агент сохранил токен для обычного запуска.
-
-5. Запустите управляющий цикл и мониторинг.
+   Введите токен в скрытом приглашении. TLS использует доверенные сертификаты системы. На демонстрационном стенде вместо HTTPS допустима команда `enroll --backend http://127.0.0.1:8080 --allow-local-http --data-dir "$data"` с тем же бинарником. Флаг разрешает HTTP только для буквального `127.0.0.1` или `[::1]`. Публичное TLS-развёртывание Backend в комплект стенда не входит.
+3. Запустите агент:
 
    ```sh
-   ./bin/gamepulse-agent run --data-dir "$HOME/.local/state/gamepulse/demo-server"
+   "$HOME/.local/bin/gamepulse-agent" run --data-dir "$data"
    ```
 
-6. В Swagger выполните `GET /api/v1/game-servers/{serverId}/agent` с ID игрового сервера и пользовательским JWT. Ожидаются `ONLINE`, обновляющийся `lastSeenAt` и `configStatus: APPLIED` после обмена heartbeat.
-7. Проверьте текущие показатели хоста и сервера по [инструкции в Swagger](../README.md#первые-действия-в-swagger). CPU появляется после получения пары измерений.
-
-Флаг `--allow-local-http` разрешает HTTP только для буквального адреса `127.0.0.1` или `[::1]`. Для обычных адресов CLI требует HTTPS. Передавайте только origin, без `/api/v1`: агент добавляет пути самостоятельно.
+   Проверьте через Swagger `GET /api/v1/game-servers/{serverId}/agent`. Ожидаются `ONLINE`, обновление `lastSeenAt` и применение версии конфигурации. Для первых метрик CPU дождитесь двух измерений и выполните `GET /api/v1/game-servers/{serverId}/metrics/current`.
 
 ## Справочник CLI
 
@@ -86,8 +90,8 @@
 | `--replace` | `enroll` | Необязателен, по умолчанию выключен | Заменяет существующее локальное состояние после отзыва на Backend. См. [команду повторного подключения](#отзыв-и-повторное-подключение). |
 | `--debug` | `enroll`, `run` | Необязателен, по умолчанию INFO | Включает DEBUG. Добавьте `--debug` к команде `run`, чтобы видеть диагностику heartbeat. |
 | `--token-stdin` | `enroll` | Необязателен, по умолчанию скрытое приглашение | Читает токен из перенаправленного stdin. Добавьте `--token-stdin < "$protected_token_file"` к команде `enroll`, если токен передаёт автоматизация. Не вводите токен в обычный терминал с этим флагом: ввод может отображаться. |
-| `--version` | Верхний уровень | Необязателен | Выводит версию. Пример `./bin/gamepulse-agent --version`. |
-| `--help`, `-h` | Верхний уровень, `enroll`, `run` | Необязательны. Запуск без аргументов показывает общую справку. | Примеры `./bin/gamepulse-agent --help`, `./bin/gamepulse-agent enroll --help`, `./bin/gamepulse-agent run -h`. |
+| `--version` | Верхний уровень | Необязателен | Выводит версию. Пример `~/.local/bin/gamepulse-agent --version`. |
+| `--help`, `-h` | Верхний уровень, `enroll`, `run` | Необязательны. Запуск без аргументов показывает общую справку. | Примеры `~/.local/bin/gamepulse-agent --help`, `~/.local/bin/gamepulse-agent enroll --help`, `~/.local/bin/gamepulse-agent run -h`. |
 
 Команды принимают только именованные параметры. Для `run` адрес Backend и токен берутся из каталога данных.
 
@@ -98,7 +102,7 @@
 После первого подключения используйте тот же каталог данных.
 
 ```sh
-./bin/gamepulse-agent run --data-dir "$HOME/.local/state/gamepulse/demo-server"
+~/.local/bin/gamepulse-agent run --data-dir "$HOME/.local/state/gamepulse/demo-server"
 ```
 
 Для остановки нажмите **Ctrl+C**. Чтобы возобновить работу, повторите `run`. Повторный enrollment для обычного перезапуска не нужен.
@@ -134,34 +138,34 @@
 3. На прежнем Linux-хосте выполните подключение с тем же каталогом и флагом `--replace`. Введите свежий токен в скрытом приглашении.
 
    ```sh
-   ./bin/gamepulse-agent enroll --backend http://127.0.0.1:8080 --allow-local-http --data-dir "$HOME/.local/state/gamepulse/demo-server" --replace
+   ~/.local/bin/gamepulse-agent enroll --backend http://127.0.0.1:8080 --allow-local-http --data-dir "$HOME/.local/state/gamepulse/demo-server" --replace
    ```
 
 4. Повторите обычный `run`. Backend сохранит прежнюю запись агента, а экземпляр получит новый токен доступа.
 
 ### Несколько экземпляров
 
-Создайте в Swagger второй игровой сервер на том же Host с другим именем контейнера, например `second-server`. Получите отдельный токен для второго сервера. В первом терминале оставьте первый экземпляр запущенным с его каталогом. Во втором терминале, из того же каталога `agent`, выполните по очереди:
+Создайте в Swagger второй игровой сервер на том же Host с другим именем контейнера, например `second-server`. Получите отдельный токен для второго сервера. В первом терминале оставьте первый экземпляр запущенным с его каталогом. Во втором терминале, на том же Linux-хосте, выполните по очереди:
 
 ```sh
 install -d -m 0700 "$HOME/.local/state/gamepulse/second-server"
 ```
 
 ```sh
-./bin/gamepulse-agent enroll --backend http://127.0.0.1:8080 --allow-local-http --data-dir "$HOME/.local/state/gamepulse/second-server"
+~/.local/bin/gamepulse-agent enroll --backend http://127.0.0.1:8080 --allow-local-http --data-dir "$HOME/.local/state/gamepulse/second-server"
 ```
 
 После ввода второго токена и успешного подключения:
 
 ```sh
-./bin/gamepulse-agent run --data-dir "$HOME/.local/state/gamepulse/second-server"
+~/.local/bin/gamepulse-agent run --data-dir "$HOME/.local/state/gamepulse/second-server"
 ```
 
 Проверьте оба сервера в Swagger. Процессы используют один бинарник и общий machineId Linux-хоста, но разные credentials и настройки. Второй процесс с тем же каталогом данных будет отклонён блокировкой.
 
 ### Обновление и удаление
 
-Для обновления остановите все процессы, использующие этот бинарник, и соберите его заново по разделу [Сборка](#сборка). Затем запустите каждый экземпляр через `run` с прежним каталогом данных. Enrollment повторять не нужно.
+Для обновления остановите все процессы, использующие этот бинарник, и замените файл установленного агента по разделу [Установка](#установка). Для общесистемного размещения требуется право записи в `/usr/local/bin`. Затем запустите каждый экземпляр через `run` с прежним каталогом данных. Enrollment повторять не нужно.
 
 Для удаления экземпляра остановите его через **Ctrl+C**, отзовите доступ через Swagger и проверьте `REVOKED`. После этого при необходимости удалите только его каталог данных. Бинарник можно удалить, когда он не нужен остальным экземплярам. Игровой сервер остаётся в инвентаре после отзыва. Удаление самого сервера через API также удаляет связанные записи агента и конфигурации.
 
@@ -190,7 +194,7 @@ install -d -m 0700 "$HOME/.local/state/gamepulse/second-server"
 
 | Симптом | Что проверить |
 | --- | --- |
-| Бинарник не запускается | Проверьте наличие `./bin/gamepulse-agent`. При `Permission denied` проверьте право исполнения через `ls -l`. При `Exec format error` сравните архитектуру из `uname -m` с Linux x86-64. |
+| Бинарник не запускается | Проверьте наличие `~/.local/bin/gamepulse-agent`. При `Permission denied` проверьте право исполнения через `ls -l`. При `Exec format error` сравните архитектуру из `uname -m` с Linux x86-64. |
 | `Backend connection failed` | Откройте [health](http://127.0.0.1:8080/actuator/health) и проверьте Compose. Если из Windows health доступен, а из Ubuntu WSL соединения нет, проверьте доступ WSL к Windows loopback. Перед повтором enrollment проверьте статус: запрос мог уже обменять токен. |
 | `Backend URL requires HTTPS` или неправильный URL | Для локальной проверки укажите `http://127.0.0.1:8080` и `--allow-local-http`, без `/api/v1`. |
 | HTTP 401 при enrollment | Просроченный и уже использованный токены дают `INVALID_ENROLLMENT_TOKEN`. Проверьте срок и статус агента. Для `PENDING` получите свежий токен. Для уже подключённого агента используйте `run` с прежним каталогом. |
