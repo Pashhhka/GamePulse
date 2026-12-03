@@ -59,7 +59,8 @@ if ($Runtime -eq 'Systemd') {
         'Start' {
             Invoke-TestLab gamepulse @('install', '-d', '-m', '0700', $systemdData)
             if ($AcceptEula) {
-                Invoke-TestLab gamepulse @('sh', '-c', 'printf "eula=true\n" > "$1/eula.txt"', 'sh', $systemdData)
+                & wsl.exe -d GamePulse-TestLab -u gamepulse --cd $systemdData --exec sh -c 'echo eula=true > eula.txt'
+                if ($LASTEXITCODE -ne 0) { throw 'Could not save the accepted Minecraft EULA.' }
             }
             Invoke-TestLab gamepulse @('grep', '-qx', 'eula=true', "$systemdData/eula.txt")
             Invoke-TestLab gamepulse @('install', '-m', '0644', (Get-TestLabPath $jar), "$systemdData/paper.jar")
